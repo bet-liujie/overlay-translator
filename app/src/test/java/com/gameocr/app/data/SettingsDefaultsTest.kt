@@ -205,7 +205,6 @@ class SettingsDefaultsTest {
         val cases = listOf(
             Case(OcrEngineKind.PADDLE_ONNX, 1.31f),
             Case(OcrEngineKind.MANGA_OCR_JA, 1.79f),
-            Case(OcrEngineKind.ML_KIT_AUTO, 1.31f),
         )
 
         cases.forEach { case ->

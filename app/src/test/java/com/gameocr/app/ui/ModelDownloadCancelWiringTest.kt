@@ -13,7 +13,6 @@ class ModelDownloadCancelWiringTest {
     fun entryPoints_tableDriven_shareConfirmationWithoutChangingAutomaticTimeout() {
         val dialog = source("ui/ModelDownloadCancelDialog.kt")
         val screen = source("ui/SettingsScreen.kt")
-        val mlkit = source("ui/MlKitModelDownloadUi.kt")
         val worker = source("download/ModelDownloadWorker.kt")
         val activity = source("download/ModelDownloadCancelActivity.kt")
         listOf(
@@ -28,9 +27,6 @@ class ModelDownloadCancelWiringTest {
             "work UUID passed to card" to screen.contains("requestKey = download.id.toString()"),
             "reordered jobs retain their own dialog" to screen.contains("androidx.compose.runtime.key(download.id)"),
             "background card shared button" to screen.contains("ModelDownloadCancelButton(requestKey = requestKey, onCancel = onCancel)"),
-            "MLKit shared button" to mlkit.contains("ModelDownloadCancelButton(requestKey = requestId.toString(), onCancel = onCancel)"),
-            "settings captures displayed request" to screen.contains("val mlKitCancelRequestId = mlKitModelDownloadState.requestId"),
-            "welcome captures displayed request" to source("onboarding/OnboardingScreen.kt").contains("val mlKitCancelRequestId = mlKitState.requestId"),
             "notification no immediate cancellation" to !worker.contains("createCancelPendingIntent"),
             "notification shared dialog" to activity.contains("ModelDownloadCancelDialog("),
             "notification request isolated by URI" to activity.contains("gameocr-model-download://cancel/\$workId"),
@@ -40,7 +36,6 @@ class ModelDownloadCancelWiringTest {
             "no navigation to home" to !activity.contains("MainActivity"),
             "uses app locale" to activity.contains("AppLocalePrefs.wrap(newBase)"),
             "uses app theme" to activity.contains("ThemeModePrefs.read(this)"),
-            "timeout still automatic" to source("translate/MlKitModelDownloadSession.kt").contains("pending.copy(phase = MlKitDownloadPhase.TIMED_OUT)"),
         ).forEach { (name, passed) -> assertTrue(name, passed) }
     }
 

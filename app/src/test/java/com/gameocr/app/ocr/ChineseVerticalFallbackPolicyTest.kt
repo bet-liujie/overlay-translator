@@ -76,7 +76,7 @@ class ChineseVerticalFallbackPolicyTest {
             Case(name = "auto-detect-off", autoDetect = false),
             Case(name = "manual-orientation-locked", manualLocked = true),
             Case(name = "non-chinese-source", sourceLang = "ja"),
-            Case(name = "non-paddle-engine", engine = OcrEngineKind.ML_KIT_CHINESE),
+            Case(name = "non-paddle-engine", engine = OcrEngineKind.BAIDU),
             Case(name = "not-a-vertical-crop", width = 872, height = 860, portraitBlocks = 0),
             Case(name = "square-crop-with-horizontal-boxes", width = 872, height = 860, portraitBlocks = 0),
             Case(name = "many-blocks", blockCount = 4, chars = 12),

@@ -230,12 +230,6 @@ internal fun allowsFrequentTextStabilityProbe(
     return when (ocrEngine) {
         OcrEngineKind.UMI_OCR,
         OcrEngineKind.LUNA_OCR,
-        OcrEngineKind.ML_KIT_AUTO,
-        OcrEngineKind.ML_KIT_LATIN,
-        OcrEngineKind.ML_KIT_DEVANAGARI,
-        OcrEngineKind.ML_KIT_JAPANESE,
-        OcrEngineKind.ML_KIT_CHINESE,
-        OcrEngineKind.ML_KIT_KOREAN,
         OcrEngineKind.PADDLE_ONNX,
         OcrEngineKind.MANGA_OCR_JA -> true
         OcrEngineKind.BAIDU,
@@ -1387,12 +1381,9 @@ class CaptureService : Service() {
                 return
             }
             withContext(Dispatchers.Main) {
-                // Only Auto+automatic source has independently identified tags. Other engines can return
-                // configured-language placeholders; let the shared identifier inspect those texts on demand.
-                sourceLanguageEvidence = if (settings.ocrEngine == OcrEngineKind.ML_KIT_AUTO &&
-                    settings.sourceLang == "auto") orderedOcrBlocks.map {
-                    com.gameocr.app.tts.TtsLanguageEvidence(it.text, it.recognizedLanguage)
-                } else emptyList()
+                // Explicit engines can return configured-language placeholders; let the shared
+                // identifier inspect those texts on demand instead of trusting OCR tags.
+                sourceLanguageEvidence = emptyList()
                 card.updateSource(text)
             }
             logWordSelectPerf("source_visible")
@@ -3515,8 +3506,8 @@ class CaptureService : Service() {
                 ) {
                     orientationHint = preHint
                 }
-                // Auto owns language-to-engine routing; page orientation cannot override its mapping.
-                val preEngine = if (effectiveEngine == OcrEngineKind.ML_KIT_AUTO) null else OrientationRouting.resolveEngine(
+                // Explicit engines are a user decision; page orientation cannot override them.
+                val preEngine = OrientationRouting.resolveEngine(
                     orientation = preHint.orientation,
                     sourceLangBcp47 = settings.sourceLang,
                     userEngine = effectiveEngine,
@@ -3709,8 +3700,7 @@ class CaptureService : Service() {
                 if (upsideDownRerun != null) {
                     upsideDownRerun
                 } else {
-                    val newEngine = if (!settings.textOrientationAutoDetect ||
-                        effectiveEngine == OcrEngineKind.ML_KIT_AUTO) null else OrientationRouting.resolveEngine(
+                    val newEngine = if (!settings.textOrientationAutoDetect) null else OrientationRouting.resolveEngine(
                         orientation = hint.orientation,
                         sourceLangBcp47 = settings.sourceLang,
                         userEngine = effectiveEngine,
@@ -6035,14 +6025,10 @@ class CaptureService : Service() {
                 "Baidu configured but cloud fallback disabled; explicit PaddleOCR stays on-device"
             effectiveEngine == OcrEngineKind.PADDLE_ONNX ->
                 "explicit PaddleOCR stays on-device"
-            effectiveEngine == OcrEngineKind.ML_KIT_CHINESE && baiduConfigured ->
-                "Baidu configured but cloud fallback disabled; offline ML_KIT_CHINESE fallback is active"
-            effectiveEngine == OcrEngineKind.ML_KIT_CHINESE ->
-                "zh vertical no-key fallback is already ML_KIT_CHINESE"
             baiduConfigured ->
                 "Baidu configured but cloud fallback disabled"
             else ->
-                "zh vertical route will use ML_KIT_CHINESE no-key fallback"
+                "zh vertical stays on the explicit OCR engine"
         }
         return "[orient] %s conf=%.2f src=%s -> keep %s; reason=%s".format(
             hint.orientation.name,

@@ -44,12 +44,6 @@ class OnboardingViewModel @Inject constructor(
         OnboardingPrefs.rememberUsage(context, draft.usage)
     }
 
-    suspend fun downloadMlKitLanguagePair(sourceLang: String, targetLang: String) {
-        routingTranslator.downloadMlKitLanguagePair(
-            sourceLang, targetLang, settingsRepository.get().apiTimeoutSeconds,
-        )
-    }
-
     fun recommendedModelsReadiness(draft: OnboardingDraft): RecommendedModelsReadiness {
         val paddleVersion = OnboardingPolicy.recommendedPaddleModelVersion(draft)
             ?.takeIf { OnboardingPolicy.shouldRecommendPaddleOcr(draft) }
@@ -76,11 +70,6 @@ class OnboardingViewModel @Inject constructor(
             modelDownloadManager.enqueueIndependentlyAndAwait(specs, onProgress, onWorkInfo = onWorkInfo)
         }
     }
-
-    suspend fun missingMlKitLanguageModels(
-        sourceLang: String,
-        targetLang: String,
-    ): Set<String> = routingTranslator.getMissingMlKitLanguageModels(sourceLang, targetLang)
 
     fun mangaOfflineModelReadiness(includeSakura: Boolean): MangaOfflineModelReadiness =
         MangaOfflineModelReadiness(

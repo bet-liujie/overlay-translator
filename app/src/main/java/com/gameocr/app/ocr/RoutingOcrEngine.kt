@@ -23,7 +23,6 @@ import timber.log.Timber
  */
 @Singleton
 class RoutingOcrEngine @Inject constructor(
-    private val mlKit: MlKitOcrEngine,
     private val baidu: BaiduOcrEngine,
     private val tencent: TencentOcrEngine,
     private val paddle: PaddleOcrEngine,
@@ -34,7 +33,6 @@ class RoutingOcrEngine @Inject constructor(
     private val manga: MangaOcrEngine,
     private val settingsRepository: SettingsRepository,
     private val performanceDiagnostics: RuntimePerformanceDiagnostics,
-    private val automatic: AutomaticOcrRecognizer,
 ) : OcrEngine {
 
     override suspend fun recognize(bitmap: Bitmap, kind: OcrEngineKind): List<TextBlock> {
@@ -53,11 +51,8 @@ class RoutingOcrEngine @Inject constructor(
         settings: Settings,
     ): List<TextBlock> {
         val ocrStartedAt = SystemClock.elapsedRealtime()
-        val autoResult = if (kind == OcrEngineKind.ML_KIT_AUTO) {
-            automatic.recognize(bitmap, settings, ::recognizeRaw)
-        } else null
-        val raw = autoResult?.blocks ?: recognizeRaw(bitmap, kind, settings)
-        val mergeMangaFreeText = autoResult?.manga ?: (kind == OcrEngineKind.MANGA_OCR_JA)
+        val raw = recognizeRaw(bitmap, kind, settings)
+        val mergeMangaFreeText = kind == OcrEngineKind.MANGA_OCR_JA
         performanceDiagnostics.observe(
             stage = RuntimePerformanceStage.OCR,
             operationKey = RuntimePerformanceKeyPolicy.bitmap(
@@ -128,7 +123,6 @@ class RoutingOcrEngine @Inject constructor(
             OcrEngineKind.PADDLE_AI_STUDIO -> paddleAiStudio.recognize(bitmap, kind, settings)
             OcrEngineKind.PADDLE_ONNX -> paddle.recognize(bitmap, kind, settings)
             OcrEngineKind.MANGA_OCR_JA -> manga.recognize(bitmap, kind, settings)
-            else -> mlKit.recognize(bitmap, kind, settings)
         }
 
     private fun logBoxes(label: String, blocks: List<TextBlock>) {
@@ -147,7 +141,6 @@ class RoutingOcrEngine @Inject constructor(
         text.replace("\r", "\\r").replace("\n", "\\n").take(limit)
 
     override fun close() {
-        mlKit.close()
         baidu.close()
         tencent.close()
         paddle.close()

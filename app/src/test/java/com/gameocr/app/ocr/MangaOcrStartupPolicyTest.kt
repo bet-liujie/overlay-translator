@@ -19,7 +19,6 @@ class MangaOcrStartupPolicyTest {
             Case("manga installed", OcrEngineKind.MANGA_OCR_JA, true, true),
             Case("manga missing", OcrEngineKind.MANGA_OCR_JA, false, false),
             Case("paddle installed", OcrEngineKind.PADDLE_ONNX, true, false),
-            Case("ml kit installed flag is irrelevant", OcrEngineKind.ML_KIT_JAPANESE, true, false),
         ).forEach { case ->
             assertEquals(
                 case.name,

@@ -87,7 +87,7 @@ class OpenAiProviderTest {
             assertTrue(TranslationPromptContextPolicy.supportsContext(request.translatorEngine))
             assertTrue(supportsOnlineDictionaryLookup(request.translatorEngine))
             assertTrue(TranslationVisualContextPolicy.supportsEngine(request.translatorEngine))
-            assertTrue(GalleryTranslationWorkPolicy.requiresNetwork(OcrEngineKind.ML_KIT_KOREAN, request.translatorEngine))
+            assertTrue(GalleryTranslationWorkPolicy.requiresNetwork(OcrEngineKind.PADDLE_ONNX, request.translatorEngine))
         }
     }
 

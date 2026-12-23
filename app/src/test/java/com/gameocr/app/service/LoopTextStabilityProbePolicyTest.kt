@@ -16,12 +16,6 @@ class LoopTextStabilityProbePolicyTest {
         val localOrLan = setOf(
             OcrEngineKind.UMI_OCR,
             OcrEngineKind.LUNA_OCR,
-            OcrEngineKind.ML_KIT_AUTO,
-            OcrEngineKind.ML_KIT_LATIN,
-            OcrEngineKind.ML_KIT_JAPANESE,
-            OcrEngineKind.ML_KIT_CHINESE,
-            OcrEngineKind.ML_KIT_KOREAN,
-            OcrEngineKind.ML_KIT_DEVANAGARI,
             OcrEngineKind.PADDLE_ONNX,
             OcrEngineKind.MANGA_OCR_JA,
         )

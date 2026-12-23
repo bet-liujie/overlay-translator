@@ -45,8 +45,6 @@ object InputTranslationPolicy {
         val inputLanguage = settings.targetLang.trim().ifEmpty { Languages.AUTO.code }
         val unsupported = when (settings.translatorEngine) {
             TranslatorEngine.YOUDAO_PICTRANS -> true
-            TranslatorEngine.GOOGLE_ML_KIT ->
-                inputLanguage.equals(Languages.AUTO.code, ignoreCase = true)
             TranslatorEngine.LOCAL_SAKURA ->
                 !RoutingTranslator.supportsSakuraSource(inputLanguage) ||
                     !RoutingTranslator.supportsSakuraTarget(outputLanguage)

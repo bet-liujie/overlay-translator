@@ -19,16 +19,6 @@ import com.gameocr.app.data.TencentOcrLanguage
  */
 object OcrLanguageCapability {
 
-    /**
-     * ML Kit Latin recognizer 实际能识别的语言。该 recognizer 基于拉丁字母 OCR
-     * 训练，对俄/希腊/阿拉伯/泰/印地等非拉丁字母无能为力。
-     */
-    private val ML_KIT_LATIN_LANGS = setOf(
-        "en", "fr", "es", "de", "it", "pt", "nl", "sv", "da", "nb", "no",
-        "fi", "pl", "ro", "tr", "id", "vi", "hu", "cs", "sk", "hr", "et",
-        "lv", "lt", "sl", "ms", "ca", "is", "ga", "cy"
-    )
-
     /** PaddleOCR PP-OCRv5 mobile rec 字典涵盖的语言（中英日融合）。韩 / 拉丁系扩展暂未打包。 */
     private val PADDLE_V5_LANGS = setOf("zh", "zh-CN", "zh-TW", "en", "ja")
 
@@ -66,15 +56,8 @@ object OcrLanguageCapability {
     /** ML Kit 自动模式实际可命中的语言集合（含 latin 子集）。 */
     private val UMI_OCR_LANGS = setOf("zh", "zh-CN", "zh-TW", "en", "ja", "ko", "ru")
 
-    private val ML_KIT_AUTO_LANGS = ML_KIT_LATIN_LANGS + setOf("ja", "ko", "zh", "zh-CN", "zh-TW", "hi", "mr", "ne", "sa")
-
     /** 完整 Settings 版本：内部委托给轻量重载。 */
     fun supports(settings: Settings, sourceCode: String): Boolean {
-        if (settings.ocrEngine == OcrEngineKind.ML_KIT_AUTO) {
-            if (sourceCode.isBlank() || sourceCode.equals("auto", ignoreCase = true)) return true
-            val route = settings.autoOcr.routeFor(sourceCode) ?: return false
-            return com.gameocr.app.data.AutoOcrRoutingPolicy.supports(settings, sourceCode, route)
-        }
         return supports(
         engine = settings.ocrEngine,
         sourceCode = sourceCode,
@@ -108,12 +91,6 @@ object OcrLanguageCapability {
         }
 
         return when (engine) {
-            OcrEngineKind.ML_KIT_AUTO -> code in ML_KIT_AUTO_LANGS
-            OcrEngineKind.ML_KIT_LATIN -> code in ML_KIT_LATIN_LANGS
-            OcrEngineKind.ML_KIT_JAPANESE -> code == "ja"
-            OcrEngineKind.ML_KIT_KOREAN -> code == "ko"
-            OcrEngineKind.ML_KIT_DEVANAGARI -> code in setOf("hi", "mr", "ne", "sa")
-            OcrEngineKind.ML_KIT_CHINESE -> code.startsWith("zh")
             OcrEngineKind.PADDLE_ONNX -> when (paddleModelVersion) {
                 PaddleModelVersion.V5_MOBILE -> code in PADDLE_V5_LANGS
                 PaddleModelVersion.V5_KOREAN -> code in PADDLE_V5_KOREAN_LANGS
@@ -136,9 +113,7 @@ object OcrLanguageCapability {
 
     /**
      * OCR 是否处于"自动 / 通用"模式，跟"源语言=auto"语义匹配：
-     * - ML_KIT_AUTO ✓（按 Hangul/假名/拉丁 自动切识别器）
-     * - PADDLE_ONNX ✓（v5 字典本来就是多语种融合）
-     * - 固定语种的 ML Kit 单识别器（latin/ja/ko/zh） ✗
+     * - PADDLE_ONNX ✓（多语种字典）
      * - 百度 / 腾讯：要求 language 也处于 auto 类语义
      */
     private fun isInAutoMode(
@@ -148,18 +123,12 @@ object OcrLanguageCapability {
         tencentEndpoint: TencentOcrEndpoint,
         tencentLanguage: TencentOcrLanguage
     ): Boolean = when (engine) {
-        OcrEngineKind.ML_KIT_AUTO -> true
         OcrEngineKind.PADDLE_ONNX -> true
         OcrEngineKind.PADDLE_AI_STUDIO -> true
         // 有道 OCR 支持 langType=auto，可视作通用模式
         OcrEngineKind.YOUDAO -> true
         OcrEngineKind.UMI_OCR -> true
         OcrEngineKind.LUNA_OCR -> true
-        OcrEngineKind.ML_KIT_LATIN,
-        OcrEngineKind.ML_KIT_DEVANAGARI,
-        OcrEngineKind.ML_KIT_JAPANESE,
-        OcrEngineKind.ML_KIT_KOREAN,
-        OcrEngineKind.ML_KIT_CHINESE,
         OcrEngineKind.MANGA_OCR_JA -> false  // 专门固定到 ja，不是 auto
         OcrEngineKind.BAIDU -> when {
             // 含位置 / webimage 不读 language_type → 默认中英；用户切 auto 时这视为"通用"
@@ -265,7 +234,7 @@ object OcrLanguageCapability {
      */
     fun recommendFor(
         sourceCode: String,
-        currentEngine: OcrEngineKind = OcrEngineKind.ML_KIT_AUTO,
+        currentEngine: OcrEngineKind = OcrEngineKind.PADDLE_ONNX,
         currentBaiduEndpoint: BaiduOcrEndpoint = BaiduOcrEndpoint.GENERAL,
         currentTencentEndpoint: TencentOcrEndpoint = TencentOcrEndpoint.GENERAL_BASIC,
         hasBaiduKey: Boolean = false,
@@ -317,12 +286,15 @@ object OcrLanguageCapability {
             }
         }
 
-        // 2) ML Kit 端侧（用户不在云端 / key 未配 / 当前云端不支持该语种）
-        when {
-            code == "ja" -> return Recommendation(OcrEngineKind.ML_KIT_JAPANESE)
-            code == "ko" -> return Recommendation(OcrEngineKind.ML_KIT_KOREAN)
-            code.startsWith("zh") -> return Recommendation(OcrEngineKind.ML_KIT_CHINESE)
-            code in ML_KIT_LATIN_LANGS -> return Recommendation(OcrEngineKind.ML_KIT_LATIN)
+        // 2) Paddle OCR 端侧（用户不在云端 / key 未配 / 当前云端不支持该语种）
+        if (code == "ko") {
+            return Recommendation(OcrEngineKind.PADDLE_ONNX, paddleModelVersion = PaddleModelVersion.V5_KOREAN)
+        }
+        if (supports(OcrEngineKind.PADDLE_ONNX, code, paddleModelVersion = PaddleModelVersion.V6_SMALL)) {
+            return Recommendation(OcrEngineKind.PADDLE_ONNX, paddleModelVersion = PaddleModelVersion.V6_SMALL)
+        }
+        if (supports(OcrEngineKind.PADDLE_ONNX, code, paddleModelVersion = PaddleModelVersion.V5_MOBILE)) {
+            return Recommendation(OcrEngineKind.PADDLE_ONNX, paddleModelVersion = PaddleModelVersion.V5_MOBILE)
         }
 
         // 2) 云端兜底（仅当用户已配 key）：accurate_basic / GeneralBasicOCR
@@ -369,8 +341,7 @@ object OcrLanguageCapability {
      * "源语言 = auto" 时的推荐：
      * - 当前在百度且 key 已配 → 保留百度，切到支持 language_type 的 endpoint + AUTO_DETECT
      * - 当前在腾讯且 key 已配 → 保留腾讯，切到 GENERAL_BASIC + AUTO
-     * - 当前已经是 ML_KIT_AUTO 或 PADDLE_ONNX → 不推荐（已经处于自动）
-     * - 其它 ML Kit 单语种识别器 → 推荐 ML_KIT_AUTO
+     * - 当前已经是多语种 PADDLE_ONNX 等引擎 → 不推荐（已经处于自动）
      */
     private fun autoModeRecommendation(
         currentEngine: OcrEngineKind,
@@ -379,13 +350,15 @@ object OcrLanguageCapability {
         hasBaiduKey: Boolean,
         hasTencentKey: Boolean
     ): Recommendation? = when (currentEngine) {
-        OcrEngineKind.ML_KIT_AUTO,
         OcrEngineKind.PADDLE_ONNX,
         OcrEngineKind.PADDLE_AI_STUDIO,
         OcrEngineKind.UMI_OCR,
-        OcrEngineKind.LUNA_OCR -> null
-        // manga-ocr 在 sourceLang=auto 时不合适（仅训练日文），推回 ML_KIT_AUTO
-        OcrEngineKind.MANGA_OCR_JA -> Recommendation(OcrEngineKind.ML_KIT_AUTO)
+        OcrEngineKind.LUNA_OCR,
+        OcrEngineKind.YOUDAO -> null
+        OcrEngineKind.MANGA_OCR_JA -> Recommendation(
+            OcrEngineKind.PADDLE_ONNX,
+            paddleModelVersion = PaddleModelVersion.V6_SMALL,
+        )
         OcrEngineKind.BAIDU -> if (hasBaiduKey) {
             // 含位置 / webimage 不读 language_type，没必要硬切端点；保留用户选择
             val endpoint = if (currentBaiduEndpoint.acceptsLanguageType) currentBaiduEndpoint
@@ -396,13 +369,14 @@ object OcrLanguageCapability {
                 baiduLanguage = BaiduOcrLanguage.AUTO_DETECT
             )
         } else {
-            // key 没填了，干脆推荐 ML_KIT_AUTO
-            Recommendation(OcrEngineKind.ML_KIT_AUTO)
+            Recommendation(
+                OcrEngineKind.PADDLE_ONNX,
+                paddleModelVersion = PaddleModelVersion.V6_SMALL,
+            )
         }
         OcrEngineKind.TENCENT -> if (hasTencentKey) {
             // GeneralAccurate / RecognizeAgent 不读 LanguageType，等价"自动"；保留就好
             if (!currentTencentEndpoint.acceptsLanguageType) {
-                // 已经是不读 LanguageType 的端点，相当于 auto，不需要推荐
                 null
             } else {
                 Recommendation(
@@ -412,10 +386,11 @@ object OcrLanguageCapability {
                 )
             }
         } else {
-            Recommendation(OcrEngineKind.ML_KIT_AUTO)
+            Recommendation(
+                OcrEngineKind.PADDLE_ONNX,
+                paddleModelVersion = PaddleModelVersion.V6_SMALL,
+            )
         }
-        // ML_KIT_LATIN / JAPANESE / KOREAN / CHINESE → 切到 ML_KIT_AUTO 是最优
-        else -> Recommendation(OcrEngineKind.ML_KIT_AUTO)
     }
 
     /**
@@ -483,7 +458,7 @@ object OcrLanguageCapability {
      * 用于源语言↔OCR 联动的"反向推荐"：用户主动改了 OCR 端（引擎 / 端点 / 内部识别语种）
      * 时，UI 应建议把源语言改成与该 OCR 配置匹配的值，而不是把用户刚改的 OCR 撤销。
      *
-     * 多语种引擎（ML_KIT_AUTO / ML_KIT_LATIN / PADDLE_ONNX）和"自动 / 中英混合"等无单一对应
+     * 多语种引擎（PADDLE_ONNX）和"自动 / 中英混合"等无单一对应
      * BCP-47 的 language 返回 null，UI 据此跳过反向推荐。
      */
     fun inferSourceFor(
@@ -491,12 +466,6 @@ object OcrLanguageCapability {
         baiduLanguage: BaiduOcrLanguage,
         tencentLanguage: TencentOcrLanguage
     ): String? = when (engine) {
-        OcrEngineKind.ML_KIT_JAPANESE -> "ja"
-        OcrEngineKind.ML_KIT_KOREAN -> "ko"
-        OcrEngineKind.ML_KIT_CHINESE -> "zh-CN"
-        OcrEngineKind.ML_KIT_AUTO,
-        OcrEngineKind.ML_KIT_LATIN,
-        OcrEngineKind.ML_KIT_DEVANAGARI,
         OcrEngineKind.PADDLE_ONNX,
         OcrEngineKind.PADDLE_AI_STUDIO,
         // 有道 OCR 由 sourceLang 反向映射 langType，没有单独的"OCR 内部语种"字段

@@ -115,7 +115,6 @@ class SettingsViewModel @Inject constructor(
     private val voiceDesignPromptGenerator: VoiceDesignPromptGenerator,
     private val miniMaxVoiceManager: MiniMaxVoiceManager,
     private val appPermissions: com.gameocr.app.shizuku.AppPermissionCoordinator,
-    private val mlKitOcrModules: com.gameocr.app.ocr.MlKitOcrModuleManager,
 ) : ViewModel() {
 
     val modelDownloadWorkInfos: Flow<List<WorkInfo>> = modelDownloadManager.workInfos
@@ -136,26 +135,6 @@ class SettingsViewModel @Inject constructor(
 
     internal suspend fun rememberLocalModel(id: String) = localModelCatalog.recordUse(id)
 
-    internal suspend fun availableMlKitOcrModules(): Set<OcrEngineKind> =
-        if (mlKitOcrModules.available(refresh = true)) setOf(OcrEngineKind.ML_KIT_DEVANAGARI) else emptySet()
-
-    internal suspend fun downloadMlKitOcrModule() = mlKitOcrModules.download()
-
-    private val recentLanguageMutex = Mutex()
-
-    internal fun rememberMlKitSourceLanguage(languageTag: String) =
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recentLanguageMutex.withLock {
-                withContext(Dispatchers.IO) {
-                    repo.tryUpdate { current ->
-                        current.copy(mlKitRecentSourceLanguages = mlKitRecentSourceLanguages(
-                            current.mlKitRecentSourceLanguages, languageTag,
-                        ))
-                    }
-                }
-            }
-        }
-
     private val autoOcrSettingsSaver by lazy {
         AutoOcrSettingsSaver(viewModelScope) { value ->
             withContext(Dispatchers.IO) { repo.update { it.copy(autoOcr = value) } }
@@ -170,7 +149,6 @@ class SettingsViewModel @Inject constructor(
                 com.gameocr.app.data.AutoOcrRoutingPolicy.configured(settings, route) && when (route.engine) {
                     OcrEngineKind.PADDLE_ONNX -> modelReadinessChecker.paddle(route.paddleVersion).ready
                     OcrEngineKind.MANGA_OCR_JA -> modelReadinessChecker.mangaOcr().ready
-                    OcrEngineKind.ML_KIT_DEVANAGARI -> mlKitOcrModules.available(refresh = true)
                     else -> true
                 }
             }.toSet()
@@ -207,28 +185,13 @@ class SettingsViewModel @Inject constructor(
 
     suspend fun enableAccessibilityViaShizuku(): Boolean = appPermissions.configureIfReady().accessibilityConnected
 
-    suspend fun downloadMlKitLanguagePair(sourceLang: String, targetLang: String, timeoutSeconds: Int) {
-        routingTranslator.downloadMlKitLanguagePair(sourceLang, targetLang, timeoutSeconds)
-    }
 
     internal suspend fun testModelDownloadNetwork(): List<ModelDownloadNetworkProbeResult> =
         modelDownloadNetworkTester.probeConfiguredSources()
 
-    suspend fun areMlKitLanguagePairModelsDownloaded(
-        sourceLang: String,
-        targetLang: String,
-    ): Boolean = routingTranslator.areMlKitLanguagePairModelsDownloaded(sourceLang, targetLang)
 
-    suspend fun getMissingMlKitLanguageModels(
-        sourceLang: String,
-        targetLang: String,
-    ): Set<String> = routingTranslator.getMissingMlKitLanguageModels(sourceLang, targetLang)
 
-    suspend fun getDownloadedMlKitLanguageModels(): Set<String> =
-        routingTranslator.getDownloadedMlKitLanguageModels()
 
-    suspend fun deleteMlKitSourceLanguageModel(sourceLang: String, targetLang: String) =
-        routingTranslator.deleteMlKitSourceLanguageModel(sourceLang, targetLang)
 
     suspend fun loadSystemTtsVoices(preferredLanguageTag: String): List<SystemTtsVoiceOption> =
         systemTtsEngine.availableVoices(preferredLanguageTag)

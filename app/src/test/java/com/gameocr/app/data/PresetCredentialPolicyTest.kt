@@ -35,7 +35,6 @@ class PresetCredentialPolicyTest {
             Case(Settings(translatorEngine = TranslatorEngine.GOOGLE, ttsEnabled = true, ttsProvider = TtsProvider.MIMO), setOf("ttsMimoApiKey")),
             Case(Settings(translatorEngine = TranslatorEngine.LOCAL_HY_MT2), emptySet()),
             Case(Settings(translatorEngine = TranslatorEngine.LOCAL_SAKURA), emptySet()),
-            Case(Settings(translatorEngine = TranslatorEngine.GOOGLE_ML_KIT), emptySet()),
         )
         cases.forEachIndexed { index, case ->
             val saved = withCredentials(case.settings, "saved")

@@ -13,7 +13,7 @@ class SettingsModelReadinessPolicyTest {
         ))
 
     @Test fun selectedAndPresetModelsAreDeduplicated_tableDriven() {
-        for (engine in listOf(TranslatorEngine.OPENAI, TranslatorEngine.GOOGLE_ML_KIT, TranslatorEngine.LOCAL_SAKURA, TranslatorEngine.LOCAL_HY_MT2)) {
+        for (engine in listOf(TranslatorEngine.OPENAI, TranslatorEngine.LOCAL_SAKURA, TranslatorEngine.LOCAL_HY_MT2)) {
             for (version in PaddleModelVersion.entries) {
                 val presets = listOf(
                     preset(TranslatorEngine.LOCAL_SAKURA, OcrEngineKind.MANGA_OCR_JA, PaddleModelVersion.V6_SMALL),
@@ -48,7 +48,7 @@ class SettingsModelReadinessPolicyTest {
 
     @Test fun cloudPresetWithoutPaddleDoesNotAddUnusedPaddleVersion() {
         val request = settingsModelReadinessRequest(TranslatorEngine.OPENAI, PaddleModelVersion.V6_SMALL,
-            listOf(preset(TranslatorEngine.OPENAI, OcrEngineKind.ML_KIT_JAPANESE, PaddleModelVersion.V5_MOBILE)))
+            listOf(preset(TranslatorEngine.OPENAI, OcrEngineKind.BAIDU, PaddleModelVersion.V5_MOBILE)))
         assertEquals(setOf(PaddleModelVersion.V6_SMALL), request.paddleVersions)
         assertTrue(request.llmKinds.isEmpty())
     }

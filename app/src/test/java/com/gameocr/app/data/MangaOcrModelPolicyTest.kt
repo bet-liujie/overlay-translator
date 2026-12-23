@@ -21,7 +21,6 @@ class MangaOcrModelPolicyTest {
             Case("small", OcrEngineKind.MANGA_OCR_JA, PaddleModelVersion.V6_SMALL, PaddleModelVersion.V6_SMALL),
             Case("medium", OcrEngineKind.MANGA_OCR_JA, PaddleModelVersion.V6_MEDIUM, PaddleModelVersion.V6_SMALL),
             Case("general Paddle", OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V5_MOBILE, PaddleModelVersion.V5_MOBILE),
-            Case("ML Kit", OcrEngineKind.ML_KIT_JAPANESE, PaddleModelVersion.V6_TINY, PaddleModelVersion.V6_TINY),
         )
 
         cases.forEach { case ->

@@ -181,7 +181,6 @@ import com.gameocr.app.data.CleartextHostPolicy
 import com.gameocr.app.data.CaptureContentOrientation
 import com.gameocr.app.data.Languages
 import com.gameocr.app.data.OpenAiProvider
-import com.gameocr.app.translate.MlKitLanguagePolicy
 import com.gameocr.app.data.LoopTriggerMode
 import com.gameocr.app.data.LoopTextRegionMode
 import com.gameocr.app.data.MangaOcrAdvancedSettingsPolicy
@@ -285,9 +284,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.height
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import com.gameocr.app.translate.MlKitDownloadPhase
-import com.gameocr.app.translate.MlKitModelDownloadState
-import com.gameocr.app.translate.MlKitSourceModelPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -565,16 +561,6 @@ fun SettingsScreen(
     var modelNetworkTestResults by remember {
         mutableStateOf<List<ModelDownloadNetworkProbeResult>>(emptyList())
     }
-    var mlKitModelStatePair by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var mlKitModelsReady by remember { mutableStateOf<Boolean?>(null) }
-    var mlKitDownloadedLanguageModels by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var mlKitModelDeleteRunning by remember { mutableStateOf(false) }
-    var mlKitModelRefreshVersion by remember { mutableStateOf(0) }
-    var showMlKitMoreLanguages by remember { mutableStateOf(false) }
-    var mlKitMissingModelsPrompt by remember { mutableStateOf<MlKitMissingModelsPrompt?>(null) }
-    var mlKitModelPromptDismissedPair by remember {
-        mutableStateOf<Pair<String, String>?>(null)
-    }
     var fetchedModels by remember(translatorEngine, baseUrl, apiKey, anthropicBaseUrl, anthropicApiKey) {
         mutableStateOf<List<String>>(emptyList())
     }
@@ -697,7 +683,7 @@ fun SettingsScreen(
     var captureRegionStyleExpanded by remember { mutableStateOf(false) }
     var offsetX by remember { mutableStateOf(0f) }
     var offsetY by remember { mutableStateOf(0f) }
-    var ocrEngine by remember { mutableStateOf(OcrEngineKind.ML_KIT_AUTO) }
+    var ocrEngine by remember { mutableStateOf(OcrEngineKind.PADDLE_ONNX) }
     var autoOcr by remember { mutableStateOf(com.gameocr.app.data.AutoOcrSettings()) }
     var showAutoOcrSettings by rememberSaveable { mutableStateOf(false) }
     var showModelManagement by rememberSaveable { mutableStateOf(false) }
@@ -784,22 +770,6 @@ fun SettingsScreen(
     var allowWrap by remember { mutableStateOf(true) }
     var avoidCollision by remember { mutableStateOf(true) }
     var apiTimeoutSec by remember { mutableStateOf(30f) }
-    val mlKitOcrDownload = rememberMlKitOcrDownloadSession(viewModel::downloadMlKitOcrModule)
-    val mlKitOcrDownloadState by mlKitOcrDownload.state.collectAsState()
-    val mlKitOcrDownloading = mlKitOcrDownloadState.phase == MlKitDownloadPhase.DOWNLOADING
-    var availableOcrModules by remember { mutableStateOf<Set<OcrEngineKind>?>(null) }
-    var ocrModuleRefresh by remember { mutableStateOf(0) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { ocrModuleRefresh++ }
-    LaunchedEffect(mlKitOcrDownloadState, ocrModuleRefresh) {
-        availableOcrModules = null
-        availableOcrModules = viewModel.availableMlKitOcrModules()
-    }
-    val mlKitDownload = rememberMlKitModelDownloadSession { pair ->
-        val timeoutSeconds = apiTimeoutSec.toInt()
-        viewModel.downloadMlKitLanguagePair(pair.first, pair.second, timeoutSeconds)
-    }
-    val mlKitModelDownloadState by mlKitDownload.state.collectAsState()
-    val mlKitModelDownloadRunning = mlKitModelDownloadState.phase == MlKitDownloadPhase.DOWNLOADING
     var mergeAdjacent by remember { mutableStateOf(Settings().mergeAdjacentBlocks) }
     var mergeStrength by remember { mutableStateOf(com.gameocr.app.data.MergeStrength.STANDARD) }
     var translationContextMode by remember {
@@ -860,9 +830,6 @@ fun SettingsScreen(
     // 星标语言：本地镜像。togglePinLanguage 立即落盘，下次 ON_RESUME / load() 拉回最新；
     // 这里也乐观更新一份本地状态，UI 立刻反映。
     var pinnedLanguages by remember { mutableStateOf<List<String>>(emptyList()) }
-    var mlKitRecentSources by remember {
-        mutableStateOf(DEFAULT_ML_KIT_RECENT_SOURCE_LANGUAGES)
-    }
 
     // dirty 检测：load 时 capture 一份初始 Settings，之后跟 buildSnapshot() 比 equals。
     // 旧版手写两份 List<Any?>，每加 Settings 字段都要在两个 list 同步加，反复犯"忘改一边"的 bug。
@@ -983,18 +950,6 @@ fun SettingsScreen(
         }
     }
 
-    fun selectMlKitSourceLanguage(languageTag: String) {
-        if (translationLanguageCodesConflict(languageTag, targetLang)) return
-        timber.log.Timber.tag("MlKitTrans").i(
-            "[select-on-device-source] %s -> %s", sourceLang, languageTag
-        )
-        sourceLang = languageTag
-        mlKitRecentSources = mlKitRecentSourceLanguages(mlKitRecentSources, languageTag)
-        viewModel.rememberMlKitSourceLanguage(languageTag)
-        mlKitDownload.reset()
-        selectTranslatorEngine(TranslatorEngine.GOOGLE_ML_KIT)
-    }
-
     fun swapSelectedLanguages() {
         val swapped = swappedTranslationLanguagePair(sourceLang, targetLang) ?: return
         timber.log.Timber.tag("TranslationLanguage").i(
@@ -1006,14 +961,6 @@ fun SettingsScreen(
         )
         sourceLang = swapped.first
         targetLang = swapped.second
-        mlKitDownload.reset()
-        if (translatorEngine == TranslatorEngine.GOOGLE_ML_KIT) {
-            mlKitRecentSources = mlKitRecentSourceLanguages(
-                stored = mlKitRecentSources,
-                selected = swapped.first,
-            )
-            viewModel.rememberMlKitSourceLanguage(swapped.first)
-        }
         if (
             translatorEngine == TranslatorEngine.LOCAL_SAKURA &&
             !supportsSakuraLanguagePair(swapped.first, swapped.second)
@@ -1023,65 +970,6 @@ fun SettingsScreen(
                 swapped.first,
                 swapped.second,
             )
-        }
-    }
-
-    fun startMlKitModelDownload(pair: Pair<String, String>) {
-        if (mlKitModelDeleteRunning) return
-        mlKitMissingModelsPrompt = null
-        mlKitModelPromptDismissedPair = pair
-        val required = MlKitLanguagePolicy.requiredDownloadLanguages(
-            MlKitLanguagePolicy.resolveConfiguredSource(pair.first),
-            MlKitLanguagePolicy.resolveTarget(pair.second),
-        )
-        mlKitDownload.start(pair, required - mlKitDownloadedLanguageModels)
-    }
-
-    val mlKitCancelRequestId = mlKitModelDownloadState.requestId
-    fun stopWaitingForMlKitModelDownload() {
-        mlKitDownload.cancel(mlKitCancelRequestId)
-    }
-
-    fun deleteMlKitSourceModel(confirmedPair: Pair<String, String>) {
-        if (mlKitModelDeleteRunning || mlKitModelDownloadRunning ||
-            confirmedPair != (sourceLang to targetLang) ||
-            translatorEngine != TranslatorEngine.GOOGLE_ML_KIT
-        ) return
-        mlKitModelDeleteRunning = true
-        mlKitMissingModelsPrompt = null
-        mlKitModelPromptDismissedPair = confirmedPair
-        mlKitDownload.reset()
-        scope.launch {
-            try {
-                viewModel.deleteMlKitSourceLanguageModel(confirmedPair.first, confirmedPair.second)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Timber.e(error, "ML Kit source model deletion failed: source=%s", confirmedPair.first)
-                scope.launch {
-                    snackbarHostState.showSnackbar(settingsWriteErrorMessage(context, error))
-                }
-            } finally {
-                // Re-query the actual SDK inventory on success AND failure. Never infer that both
-                // models were removed, or let a late completion mark a different pair as ready.
-                mlKitModelStatePair = null
-                mlKitModelsReady = null
-                mlKitModelDeleteRunning = false
-                mlKitModelRefreshVersion++
-            }
-        }
-    }
-
-    LaunchedEffect(mlKitModelDownloadState) {
-        val state = mlKitModelDownloadState
-        if (state.pair != (sourceLang to targetLang) || translatorEngine != TranslatorEngine.GOOGLE_ML_KIT) return@LaunchedEffect
-        if (state.phase == MlKitDownloadPhase.READY) {
-            mlKitMissingModelsPrompt = null
-            mlKitModelStatePair = state.pair
-            mlKitModelsReady = true
-            mlKitDownloadedLanguageModels = runCatching {
-                viewModel.getDownloadedMlKitLanguageModels()
-            }.getOrDefault(mlKitDownloadedLanguageModels)
         }
     }
 
@@ -1239,7 +1127,6 @@ fun SettingsScreen(
         translationPresets = s.translationPresets
         activeTranslationPresetId = s.activeTranslationPresetId
         pinnedLanguages = s.pinnedLanguages
-        mlKitRecentSources = mlKitRecentSourceLanguages(s.mlKitRecentSourceLanguages)
         cleartextHostsText = s.cleartextAllowedHosts.joinToString("\n")
     }
     fun presetDisplayNameForMessage(preset: TranslationPreset): String = when (preset.id) {
@@ -2424,58 +2311,6 @@ fun SettingsScreen(
         )
     }
 
-    mlKitMissingModelsPrompt?.let { prompt ->
-        val sourceName = Languages.nameOf(context, prompt.pair.first)
-        val targetName = Languages.nameOf(context, prompt.pair.second)
-        val missingNames = prompt.missingLanguages.joinToString(", ") { languageTag ->
-            Languages.nameOf(context, languageTag)
-        }
-        CatalystAlertDialog(
-            onDismissRequest = {
-                mlKitModelPromptDismissedPair = prompt.pair
-                mlKitMissingModelsPrompt = null
-            },
-            title = { Text(stringResource(R.string.mlkit_missing_models_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(
-                        R.string.mlkit_missing_models_dialog_message,
-                        sourceName,
-                        targetName,
-                        missingNames,
-                    )
-                )
-                    MlKitModelDownloadFeedback(
-                        mlKitModelDownloadState.takeIf { it.pair == prompt.pair } ?: MlKitModelDownloadState()
-                    )
-                }
-            },
-            confirmButton = {
-                MlKitModelDownloadActions(
-                    running = mlKitModelDownloadRunning,
-                    downloadEnabled = !mlKitModelDeleteRunning,
-                    downloadLabel = stringResource(R.string.mlkit_missing_models_dialog_download),
-                    onDownload = {
-                        startMlKitModelDownload(prompt.pair)
-                        mlKitMissingModelsPrompt = prompt
-                    },
-                    onCancel = ::stopWaitingForMlKitModelDownload,
-                    requestId = mlKitModelDownloadState.requestId,
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    mlKitModelPromptDismissedPair = prompt.pair
-                    mlKitMissingModelsPrompt = null
-                    selectTranslatorEngine(TranslatorEngine.OPENAI)
-                }) {
-                    Text(stringResource(R.string.mlkit_missing_models_dialog_switch_llm))
-                }
-            },
-        )
-    }
-
     if (showSakuraFallbackDialog) {
         val sourceName = com.gameocr.app.data.Languages.nameOf(context, sourceLang)
         val targetName = com.gameocr.app.data.Languages.nameOf(context, targetLang)
@@ -2653,9 +2488,7 @@ fun SettingsScreen(
             )
             return@LaunchedEffect
         }
-        val supported = if (ocrEngine == OcrEngineKind.ML_KIT_AUTO) {
-            com.gameocr.app.ocr.OcrLanguageCapability.supports(buildSnapshot(), sourceLang)
-        } else com.gameocr.app.ocr.OcrLanguageCapability.supports(
+        val supported = com.gameocr.app.ocr.OcrLanguageCapability.supports(
             engine = ocrEngine,
             sourceCode = sourceLang,
             baiduEndpoint = baiduEndpoint,
@@ -2669,7 +2502,7 @@ fun SettingsScreen(
         )
         val preferredPaddle = com.gameocr.app.ocr.OcrLanguageCapability
             .preferredPaddleModelVersion(sourceLang)
-        if (sourceChanged && preferredPaddle != null && ocrEngine != OcrEngineKind.ML_KIT_AUTO &&
+        if (sourceChanged && preferredPaddle != null &&
             !(ocrEngine == OcrEngineKind.PADDLE_ONNX && paddleModelVersion == preferredPaddle)) {
             ocrLangIssue = OcrLangIssue.FixOcr(
                 sourceLang,
@@ -2795,7 +2628,7 @@ fun SettingsScreen(
                         val ocrLangLabel: String = when (ocrEngine) {
                             OcrEngineKind.BAIDU -> stringResource(baiduLanguage.displayNameRes)
                             OcrEngineKind.TENCENT -> stringResource(tencentLanguage.displayNameRes)
-                            // ML_KIT 单语种引擎：用引擎自身的 chip label 代替"识别语种"概念
+                            // 其它引擎：用引擎自身的 chip label 代替"识别语种"概念
                             else -> engineLabel
                         }
                         val recSourceName = com.gameocr.app.data.Languages.nameOf(
@@ -3047,8 +2880,7 @@ fun SettingsScreen(
             translationPresets = s.translationPresets
             activeTranslationPresetId = s.activeTranslationPresetId
             pinnedLanguages = s.pinnedLanguages
-            mlKitRecentSources = mlKitRecentSourceLanguages(s.mlKitRecentSourceLanguages)
-            allowWrap = s.overlayAllowWrap
+                allowWrap = s.overlayAllowWrap
             avoidCollision = s.overlayAvoidCollision
             apiTimeoutSec = s.apiTimeoutSeconds.toFloat()
             mergeAdjacent = s.mergeAdjacentBlocks
@@ -3084,55 +2916,6 @@ fun SettingsScreen(
 
     // paddleStatus 独立异步加载：file.exists() / file.length() 走 IO 线程，避免阻塞首帧。
     val settingsLoaded = initialSettings != null
-    LaunchedEffect(settingsLoaded, translatorEngine, sourceLang, targetLang, mlKitModelRefreshVersion, mlKitModelDeleteRunning) {
-        if (mlKitModelDeleteRunning) return@LaunchedEffect
-        if (translatorEngine != TranslatorEngine.GOOGLE_ML_KIT ||
-            mlKitModelDownloadState.pair?.let { it != (sourceLang to targetLang) } == true
-        ) mlKitDownload.reset()
-        if (!settingsLoaded || translatorEngine != TranslatorEngine.GOOGLE_ML_KIT) {
-            mlKitModelStatePair = null
-            mlKitModelsReady = null
-            mlKitMissingModelsPrompt = null
-            mlKitDownloadedLanguageModels = emptySet()
-            return@LaunchedEffect
-        }
-        mlKitDownloadedLanguageModels = runCatching {
-            viewModel.getDownloadedMlKitLanguageModels()
-        }.getOrDefault(emptySet())
-        if (
-            sourceLang.isBlank() ||
-            sourceLang.equals(Languages.AUTO.code, ignoreCase = true) ||
-            targetLang.isBlank() ||
-            targetLang.equals(Languages.AUTO.code, ignoreCase = true) ||
-            !MlKitLanguagePolicy.isSupportedLanguageTag(sourceLang) ||
-            !MlKitLanguagePolicy.isSupportedLanguageTag(targetLang)
-        ) {
-            mlKitModelStatePair = null
-            mlKitModelsReady = null
-            mlKitMissingModelsPrompt = null
-            return@LaunchedEffect
-        }
-        val pair = sourceLang to targetLang
-        mlKitModelStatePair = null
-        mlKitModelsReady = null
-        mlKitMissingModelsPrompt = null
-        val missingResult = runCatching {
-            viewModel.getMissingMlKitLanguageModels(pair.first, pair.second)
-        }
-        val missingLanguages = missingResult.getOrDefault(emptySet())
-        mlKitModelsReady = missingResult.isSuccess && missingLanguages.isEmpty()
-        mlKitModelStatePair = pair
-        if (
-            missingResult.isSuccess &&
-            missingLanguages.isNotEmpty() &&
-            mlKitModelPromptDismissedPair != pair
-        ) {
-            mlKitMissingModelsPrompt = MlKitMissingModelsPrompt(
-                pair = pair,
-                missingLanguages = missingLanguages,
-            )
-        }
-    }
     LaunchedEffect(
         settingsLoaded,
         ttsEnabled,
@@ -3517,18 +3300,15 @@ fun SettingsScreen(
         DisposableEffect(Unit) {
             onDispose {
                 autoOcrDownloadComplete = false
-                mlKitOcrDownload.clearFinished()
             }
         }
         AutoOcrSettingsScreen(
             settings = buildSnapshot(),
             loadAvailable = viewModel::availableAutoOcrRoutes,
-            availabilityRevision = Triple(modelDownloadWorkInfos.map { it.id to it.state }, autoOcrModelRefresh, mlKitOcrDownloadState),
+            availabilityRevision = Pair(modelDownloadWorkInfos.map { it.id to it.state }, autoOcrModelRefresh),
             activeModels = activeModelDownloadBySpec.keys,
-            activeModules = if (mlKitOcrDownloading) OcrEngineCatalog.downloadable else emptySet(),
-            downloadBusy = modelDownloadBusy || autoOcrDownloadPending || mlKitOcrDownloading,
+            downloadBusy = modelDownloadBusy || autoOcrDownloadPending,
             downloadStatus = {
-                MlKitOcrDownloadFeedback(mlKitOcrDownloadState) { mlKitOcrDownload.cancel(mlKitOcrDownloadState.requestId) }
                 modelDownloadFeedback(true)
                 if (autoOcrDownloadComplete && activeModelDownloads.isEmpty() && !autoOcrDownloadPending) {
                     Text(
@@ -3539,7 +3319,6 @@ fun SettingsScreen(
                 }
             },
             onDownload = { route ->
-                if (route.engine in OcrEngineCatalog.downloadable) mlKitOcrDownload.start(apiTimeoutSec.toInt())
                 val spec = autoOcrModelSpec(route)
                 if (spec != null && !modelDownloadBusy && !autoOcrDownloadPending) {
                     requestModelDownload(modelDownloadSpecDisplayName(context, spec)) {
@@ -3925,45 +3704,11 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val quickMlKitSources = mlKitRecentSourceLanguages(
-                    stored = mlKitRecentSources,
-                    selected = sourceLang.takeIf {
-                        translatorEngine == TranslatorEngine.GOOGLE_ML_KIT
-                    },
-                )
-                val downloadedMlKitPickerCodes = mlKitDownloadedPickerLanguageCodes(
-                    mlKitDownloadedLanguageModels
-                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    quickMlKitSources.forEach { languageTag ->
-                        val defaultOption = MlKitQuickSourceLanguage.fromLanguageTag(languageTag)
-                        FilterChip(
-                            selected = translatorEngine == TranslatorEngine.GOOGLE_ML_KIT &&
-                                mlKitLanguageTagsMatch(languageTag, sourceLang),
-                            onClick = { selectMlKitSourceLanguage(languageTag) },
-                            label = {
-                                Text(
-                                    defaultOption?.let { stringResource(it.labelRes) }
-                                        ?: Languages.nameOf(context, languageTag)
-                                )
-                            },
-                        )
-                    }
-                    MoreOptionsChip(
-                        label = stringResource(R.string.settings_on_device_more_languages),
-                        onClick = {
-                            showMlKitMoreLanguages = true
-                            scope.launch {
-                                mlKitDownloadedLanguageModels = runCatching {
-                                    viewModel.getDownloadedMlKitLanguageModels()
-                                }.getOrDefault(mlKitDownloadedLanguageModels)
-                            }
-                        },
-                    )
                     quickLocalModels.forEach { entry ->
                         FilterChip(
                             selected = selectedLocalModelId(buildSnapshot()) == entry.id,
@@ -4023,30 +3768,6 @@ fun SettingsScreen(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                }
-                if (showMlKitMoreLanguages) {
-                    LanguagePickerSheet(
-                        currentCode = sourceLang,
-                        pinned = pinnedLanguages,
-                        allowAuto = false,
-                        allowedLanguageCodes = mlKitLanguagePickerCodes,
-                        priorityCodes = downloadedMlKitPickerCodes,
-                        badgedLanguageCodes = downloadedMlKitPickerCodes.toSet(),
-                        badgeLabel = stringResource(R.string.settings_mlkit_model_downloaded_short),
-                        unbadgedStatusLabel = stringResource(R.string.settings_mlkit_model_download_short),
-                        disabledLanguageCodes = setOf(targetLang),
-                        disabledStatusLabel = stringResource(R.string.lang_picker_already_target),
-                        onDisabledSelect = {
-                            pendingLanguageSwapOrigin = LanguageSwapRequestOrigin.SOURCE_PICKER
-                            showMlKitMoreLanguages = false
-                        },
-                        onSelect = { languageTag ->
-                            selectMlKitSourceLanguage(languageTag)
-                            showMlKitMoreLanguages = false
-                        },
-                        onTogglePin = null,
-                        onDismiss = { showMlKitMoreLanguages = false },
-                    )
                 }
                 Text(
                     stringResource(R.string.settings_translator_group_cloud_llm),
@@ -4442,84 +4163,6 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     }
-                } else if (translatorEngine == TranslatorEngine.GOOGLE_ML_KIT) {
-                    SettingsSearchTarget(searchTargetRegistry, R.string.settings_search_item_google_mlkit) {
-                    Text(
-                        stringResource(R.string.settings_google_mlkit_tip),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        stringResource(R.string.settings_mlkit_data_disclosure),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val sourceSelected = sourceLang.isNotBlank() &&
-                        !sourceLang.equals(Languages.AUTO.code, ignoreCase = true)
-                    val targetSelected = targetLang.isNotBlank() &&
-                        !targetLang.equals(Languages.AUTO.code, ignoreCase = true)
-                    val sourceSupported = sourceSelected &&
-                        MlKitLanguagePolicy.isSupportedLanguageTag(sourceLang)
-                    val targetSupported = targetSelected &&
-                        MlKitLanguagePolicy.isSupportedLanguageTag(targetLang)
-                    val currentPair = sourceLang to targetLang
-                    val currentPairReady = mlKitModelStatePair == currentPair &&
-                        mlKitModelsReady == true
-                    val currentPairChecked = mlKitModelStatePair == currentPair &&
-                        mlKitModelsReady != null
-                    when {
-                        !sourceSupported -> Text(
-                            text = stringResource(
-                                R.string.settings_mlkit_unsupported_source_language,
-                                Languages.nameOf(context, sourceLang),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        !targetSupported -> Text(
-                            text = stringResource(
-                                R.string.settings_mlkit_unsupported_target_language,
-                                Languages.nameOf(context, targetLang),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        !currentPairChecked -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                        else -> MlKitModelDownloadActions(
-                            running = mlKitModelDownloadRunning,
-                            downloadEnabled = !currentPairReady && !mlKitModelDeleteRunning,
-                            downloadLabel = if (currentPairReady) stringResource(R.string.settings_mlkit_model_ready) else stringResource(
-                                R.string.settings_mlkit_download_pair,
-                                Languages.nameOf(context, sourceLang),
-                                Languages.nameOf(context, targetLang),
-                            ),
-                            onDownload = { startMlKitModelDownload(currentPair) },
-                            onCancel = ::stopWaitingForMlKitModelDownload,
-                            requestId = mlKitModelDownloadState.requestId,
-                            trailingAction = {
-                                if (MlKitSourceModelPolicy.deletableSource(
-                                        currentPair.first, currentPair.second, mlKitDownloadedLanguageModels,
-                                    ) != null
-                                ) {
-                                    MlKitSourceModelDeleteButton(
-                                        pair = currentPair,
-                                        sourceLanguageName = Languages.nameOf(context, sourceLang),
-                                        enabled = !mlKitModelDownloadRunning && !mlKitModelDeleteRunning,
-                                        onDelete = ::deleteMlKitSourceModel,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                    MlKitModelDownloadFeedback(
-                        mlKitModelDownloadState.takeIf { it.pair == currentPair } ?: MlKitModelDownloadState()
-                    )
-                    }
                 } else if (translatorEngine == TranslatorEngine.GOOGLE) {
                     SettingsSearchTarget(searchTargetRegistry, R.string.settings_search_item_google) {
                     // GOOGLE：无 key，仅提示风险。改 else if 明确匹配——避免后续新增枚举（如 LOCAL_*）
@@ -4543,7 +4186,6 @@ fun SettingsScreen(
                 // —— 测试连接 ——
                 // 验证 baseUrl/key/model（或 DeepL key/endpoint）能不能用；DeepL 顺便返回剩余额度，
                 // OpenAI 顺便拉 model 列表回填到上方下拉。状态文字按成功/失败着色，下次点击覆盖。
-                if (translatorEngine != TranslatorEngine.GOOGLE_ML_KIT) {
                 TranslatorConnectionTestPanel(
                     inputKey = buildSnapshot(),
                     onTest = {
@@ -4582,7 +4224,6 @@ fun SettingsScreen(
                     },
                     onModels = { fetchedModels = it },
                 )
-                }
                     // 乐观更新本地 + 异步落盘。togglePinLanguage 内部用 repo.update 是原子的。
                 // Prompt / 流式开关只对 LLM 类（OpenAI 兼容）翻译引擎有意义；
                 // DeepL 是机器翻译 API，不读 prompt、也不走 SSE，隐藏避免误导。
@@ -4604,38 +4245,28 @@ fun SettingsScreen(
                         if (translationLanguageCodesConflict(it, targetLang)) {
                             return@LanguagePicker
                         }
-                        if (translatorEngine == TranslatorEngine.GOOGLE_ML_KIT) {
-                            selectMlKitSourceLanguage(it)
-                        } else {
-                            timber.log.Timber.tag("OcrLangLink").i(
-                                "[user-select-source] %s -> %s", sourceLang, it
+                        timber.log.Timber.tag("OcrLangLink").i(
+                            "[user-select-source] %s -> %s", sourceLang, it
+                        )
+                        sourceLang = it
+                        if (
+                            translatorEngine == TranslatorEngine.LOCAL_SAKURA &&
+                            !supportsSakuraLanguagePair(it, targetLang)
+                        ) {
+                            translatorEngine = translationEngineAfterLanguageChange(
+                                translatorEngine,
+                                it,
+                                targetLang,
                             )
-                            sourceLang = it
-                            mlKitDownload.reset()
-                            if (
-                                translatorEngine == TranslatorEngine.LOCAL_SAKURA &&
-                                !supportsSakuraLanguagePair(it, targetLang)
-                            ) {
-                                translatorEngine = translationEngineAfterLanguageChange(
-                                    translatorEngine,
-                                    it,
-                                    targetLang,
-                                )
-                            }
                         }
                     },
                     pinned = pinnedLanguages,
                     onTogglePin = onTogglePin,
-                    allowAuto = translatorEngine != TranslatorEngine.GOOGLE_ML_KIT,
+                    allowAuto = true,
                     disabledLanguageCodes = setOf(targetLang),
                     disabledStatusLabel = stringResource(R.string.lang_picker_already_target),
                     onDisabledSelect = {
                         pendingLanguageSwapOrigin = LanguageSwapRequestOrigin.SOURCE_PICKER
-                    },
-                    allowedLanguageCodes = if (translatorEngine == TranslatorEngine.GOOGLE_ML_KIT) {
-                        mlKitLanguagePickerCodes
-                    } else {
-                        null
                     },
                 )
                 }
@@ -4648,7 +4279,6 @@ fun SettingsScreen(
                             return@LanguagePicker
                         }
                         targetLang = it
-                        mlKitDownload.reset()
                         if (
                             translatorEngine == TranslatorEngine.LOCAL_SAKURA &&
                             !supportsSakuraLanguagePair(sourceLang, it)
@@ -4667,11 +4297,6 @@ fun SettingsScreen(
                     disabledStatusLabel = stringResource(R.string.lang_picker_already_source),
                     onDisabledSelect = {
                         pendingLanguageSwapOrigin = LanguageSwapRequestOrigin.TARGET_PICKER
-                    },
-                    allowedLanguageCodes = if (translatorEngine == TranslatorEngine.GOOGLE_ML_KIT) {
-                        mlKitLanguagePickerCodes
-                    } else {
-                        null
                     },
                 )
                 }
@@ -5082,18 +4707,12 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        OcrEngineCatalog.quickOptions(group, availableOcrModules.orEmpty()).forEach { option ->
+                        OcrEngineCatalog.quickOptions(group, emptySet()).forEach { option ->
                             EngineChip(
                                 ocrEngine, option.engine, stringResource(option.labelRes),
                                 enabled = !ocrSectionDisabled,
-                                onSettingsClick = if (option.engine == OcrEngineKind.ML_KIT_AUTO) {
-                                    { showAutoOcrSettings = true }
-                                } else null,
                             ) { ocrEngine = it }
                         }
-                    }
-                    if (group == OcrEngineGroup.ON_DEVICE) {
-                        MlKitOcrDownloadControl(mlKitOcrDownload)
                     }
                 }
                 if (ocrEngine == OcrEngineKind.BAIDU) {
@@ -8074,7 +7693,6 @@ private fun translationContextServiceNameRes(engine: TranslatorEngine): Int = wh
     TranslatorEngine.DEEPL -> R.string.settings_translation_service_deepl
     TranslatorEngine.YOUDAO_PICTRANS -> R.string.settings_translation_service_youdao
     TranslatorEngine.GOOGLE -> R.string.settings_translation_service_google
-    TranslatorEngine.GOOGLE_ML_KIT -> R.string.settings_translation_service_mlkit
     TranslatorEngine.VOLC -> R.string.settings_translation_service_volc
     TranslatorEngine.BAIDU_FANYI -> R.string.settings_translation_service_baidu
     TranslatorEngine.TENCENT -> R.string.settings_translation_service_tencent
@@ -9557,7 +9175,6 @@ private val SETTING_ITEMS: List<SearchEntry> = listOfNotNull(
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_niutrans, listOf("niutrans", "小牛翻译", "flash", "pro", "术语词典", "翻译记忆"), requiredTranslatorEngine = TranslatorEngine.NIUTRANS),
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_youdao_pictrans, listOf("youdao", "有道", "图片翻译", "pictrans", "ocrtransapi", "端到端"), requiredTranslatorEngine = TranslatorEngine.YOUDAO_PICTRANS),
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_google, listOf("google", "谷歌", "translate"), requiredTranslatorEngine = TranslatorEngine.GOOGLE),
-    SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_google_mlkit, listOf("google ml kit", "mlkit", "on-device", "offline", "端侧", "离线"), requiredTranslatorEngine = TranslatorEngine.GOOGLE_ML_KIT),
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_volc, listOf("volc", "volcengine", "火山", "字节", "doubao", "bytedance", "access key", "AK", "SK", "region", "区域"), requiredTranslatorEngine = TranslatorEngine.VOLC),
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_baidu_fanyi, listOf("baidu fanyi", "百度翻译", "fanyi-api", "appid", "开放平台"), requiredTranslatorEngine = TranslatorEngine.BAIDU_FANYI),
     SearchEntry(SectionKeys.TRANSLATE, R.string.settings_section_translator, R.string.settings_search_item_tencent_translator, listOf("tencent", "腾讯", "tmt", "tmtcloud", "腾讯云翻译"), requiredTranslatorEngine = TranslatorEngine.TENCENT),
@@ -10360,10 +9977,6 @@ private fun presetLlmLabel(preset: TranslationPreset): String = when (preset.tra
     TranslatorEngine.LOCAL_HY_MT2 -> stringResource(R.string.settings_engine_local_hymt2)
     TranslatorEngine.LOCAL_INDEX_TRANSLATE -> stringResource(R.string.settings_engine_local_index_translate)
     TranslatorEngine.LOCAL_QWEN3 -> stringResource(R.string.settings_engine_local_qwen3)
-    TranslatorEngine.GOOGLE_ML_KIT -> stringResource(
-        MlKitQuickSourceLanguage.fromLanguageTag(preset.sourceLang)?.labelRes
-            ?: R.string.settings_translator_group_on_device
-    )
     else -> translatorEngineLabel(preset.translatorEngine)
 }
 
@@ -10381,8 +9994,7 @@ private fun translatorEngineLabel(engine: TranslatorEngine): String = stringReso
         TranslatorEngine.NIUTRANS -> R.string.settings_engine_niutrans
         TranslatorEngine.YOUDAO_PICTRANS -> R.string.settings_engine_youdao_pictrans
         TranslatorEngine.GOOGLE -> R.string.settings_engine_google
-        TranslatorEngine.GOOGLE_ML_KIT -> R.string.settings_translator_group_on_device
-        TranslatorEngine.VOLC -> R.string.settings_engine_volc
+            TranslatorEngine.VOLC -> R.string.settings_engine_volc
         TranslatorEngine.BAIDU_FANYI -> R.string.settings_engine_baidu_fanyi
         TranslatorEngine.TENCENT -> R.string.settings_engine_tencent
         TranslatorEngine.LOCAL_SAKURA -> R.string.settings_engine_local_sakura
@@ -11273,7 +10885,6 @@ internal fun translatorEngineLabelRes(
     TranslatorEngine.NIUTRANS -> R.string.settings_engine_niutrans
     TranslatorEngine.YOUDAO_PICTRANS -> R.string.settings_engine_youdao_pictrans
     TranslatorEngine.GOOGLE -> R.string.settings_engine_google
-    TranslatorEngine.GOOGLE_ML_KIT -> R.string.settings_translator_group_on_device
     TranslatorEngine.VOLC -> R.string.settings_engine_volc
     TranslatorEngine.BAIDU_FANYI -> R.string.settings_engine_baidu_fanyi
     TranslatorEngine.TENCENT -> R.string.settings_engine_tencent
@@ -11303,44 +10914,6 @@ private sealed class OcrLangIssue {
         val recommendedSourceCode: String
     ) : OcrLangIssue()
 }
-
-/** Four OCR-oriented shortcuts for the explicit source required by on-device translation. */
-internal enum class MlKitQuickSourceLanguage(
-    val languageTag: String,
-    @androidx.annotation.StringRes val labelRes: Int,
-) {
-    ENGLISH("en", R.string.settings_on_device_translation_english),
-    CHINESE("zh-CN", R.string.settings_ocr_chip_chinese),
-    JAPANESE("ja", R.string.settings_ocr_chip_japanese),
-    KOREAN("ko", R.string.settings_ocr_chip_korean);
-
-    fun matches(languageTag: String): Boolean = when (this) {
-        ENGLISH -> languageTag.equals("en", ignoreCase = true) ||
-            languageTag.startsWith("en-", ignoreCase = true)
-        CHINESE -> languageTag.equals("zh", ignoreCase = true) ||
-            languageTag.startsWith("zh-", ignoreCase = true)
-        JAPANESE -> languageTag.equals("ja", ignoreCase = true) ||
-            languageTag.startsWith("ja-", ignoreCase = true)
-        KOREAN -> languageTag.equals("ko", ignoreCase = true) ||
-            languageTag.startsWith("ko-", ignoreCase = true)
-    }
-
-    companion object {
-        fun fromLanguageTag(languageTag: String): MlKitQuickSourceLanguage? =
-            entries.firstOrNull { it.matches(languageTag) }
-    }
-}
-
-internal val mlKitLanguagePickerCodes: Set<String> = Languages.ALL
-    .asSequence()
-    .map { it.code }
-    .filter(MlKitLanguagePolicy::isSupportedLanguageTag)
-    .toSet()
-
-internal data class MlKitMissingModelsPrompt(
-    val pair: Pair<String, String>,
-    val missingLanguages: Set<String>,
-)
 
 internal enum class OpenAiFallbackField {
     BASE_URL,
@@ -11463,12 +11036,6 @@ internal fun translationPresetModelIssues(
                 )
             }
         }
-        OcrEngineKind.ML_KIT_AUTO,
-        OcrEngineKind.ML_KIT_LATIN,
-        OcrEngineKind.ML_KIT_DEVANAGARI,
-        OcrEngineKind.ML_KIT_JAPANESE,
-        OcrEngineKind.ML_KIT_KOREAN,
-        OcrEngineKind.ML_KIT_CHINESE,
         OcrEngineKind.BAIDU,
         OcrEngineKind.TENCENT,
         OcrEngineKind.YOUDAO,
@@ -11591,12 +11158,6 @@ internal fun isCloudOcrEngineForUpscaleWarning(engine: OcrEngineKind): Boolean =
     OcrEngineKind.TENCENT,
     OcrEngineKind.YOUDAO,
     OcrEngineKind.PADDLE_AI_STUDIO -> true
-    OcrEngineKind.ML_KIT_AUTO,
-    OcrEngineKind.ML_KIT_LATIN,
-    OcrEngineKind.ML_KIT_DEVANAGARI,
-    OcrEngineKind.ML_KIT_JAPANESE,
-    OcrEngineKind.ML_KIT_KOREAN,
-    OcrEngineKind.ML_KIT_CHINESE,
     OcrEngineKind.UMI_OCR,
     OcrEngineKind.LUNA_OCR,
     OcrEngineKind.PADDLE_ONNX,

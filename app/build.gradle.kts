@@ -266,12 +266,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     // ML Kit (latin + 日 + 中 + 韩，四种端侧识别器；AUTO 模式按文字类型挑选)
-    implementation(libs.mlkit.text.recognition)
-    implementation(libs.mlkit.text.recognition.japanese)
-    implementation(libs.mlkit.text.recognition.chinese)
-    implementation(libs.mlkit.text.recognition.korean)
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
-    implementation(libs.mlkit.translate)
     implementation("com.google.mlkit:language-id:17.0.6")
 
     // DataStore / Room

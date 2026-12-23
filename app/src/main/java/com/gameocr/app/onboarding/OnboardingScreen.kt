@@ -89,11 +89,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import androidx.compose.runtime.collectAsState
-import com.gameocr.app.translate.MlKitDownloadPhase
-import com.gameocr.app.translate.MlKitModelDownloadState
-import com.gameocr.app.ui.MlKitModelDownloadFeedback
-import com.gameocr.app.ui.MlKitModelDownloadActions
-import com.gameocr.app.ui.rememberMlKitModelDownloadSession
 import com.gameocr.app.translate.TestResult
 import com.gameocr.app.ui.ExternalBrowserLinkButton
 import com.gameocr.app.ui.TranslatorConnectionTestPanel
@@ -101,15 +96,6 @@ import com.gameocr.app.ui.TranslatorModelPicker
 import com.gameocr.app.ui.ModelDownloadProgressLine
 import com.gameocr.app.download.ModelDownloadWorker
 import androidx.work.WorkInfo
-
-private sealed interface MlKitDownloadState {
-    data object Checking : MlKitDownloadState
-    data class Missing(val languages: Set<String>) : MlKitDownloadState
-    data class Downloading(val requestId: Long) : MlKitDownloadState
-    data object Ready : MlKitDownloadState
-    data object Unsupported : MlKitDownloadState
-    data class Error(val detail: String, val download: MlKitModelDownloadState? = null) : MlKitDownloadState
-}
 
 private sealed interface MangaOfflineDownloadState {
     data object Checking : MangaOfflineDownloadState
@@ -156,7 +142,6 @@ fun OnboardingScreen(
     var navigating by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var showSkipConfirmation by rememberSaveable { mutableStateOf(false) }
-    var checkedDownloadState by remember { mutableStateOf<MlKitDownloadState>(MlKitDownloadState.Checking) }
     var mangaDownloadState by remember {
         mutableStateOf<MangaOfflineDownloadState>(MangaOfflineDownloadState.Checking)
     }
@@ -177,58 +162,9 @@ fun OnboardingScreen(
         return
     }
     val localLlmSupported = remember { viewModel.isLocalLlmSupported() }
-    val mlKitDownload = rememberMlKitModelDownloadSession { pair ->
-        viewModel.downloadMlKitLanguagePair(pair.first, pair.second)
-    }
-    val mlKitState by mlKitDownload.state.collectAsState()
-    val currentPair = currentDraft.sourceLang to currentDraft.targetLang
-    val downloadState = if (mlKitState.pair == currentPair) {
-        when (mlKitState.phase) {
-            MlKitDownloadPhase.DOWNLOADING -> MlKitDownloadState.Downloading(mlKitState.requestId)
-            MlKitDownloadPhase.READY -> MlKitDownloadState.Ready
-            MlKitDownloadPhase.FAILED, MlKitDownloadPhase.TIMED_OUT ->
-                MlKitDownloadState.Error(mlKitState.error.orEmpty(), mlKitState)
-            else -> checkedDownloadState
-        }
-    } else checkedDownloadState
-
-    fun startMlKitDownload() {
-        val missing = (checkedDownloadState as? MlKitDownloadState.Missing)?.languages.orEmpty()
-        mlKitDownload.start(currentPair, missing)
-    }
-
-    val mlKitCancelRequestId = mlKitState.requestId
-    fun stopWaitingForMlKitDownload() {
-        mlKitDownload.cancel(mlKitCancelRequestId)
-    }
-
     val steps = OnboardingPolicy.stepsFor(currentDraft, localLlmSupported, cloudMangaOcrReady)
     if (stepIndex > steps.lastIndex) stepIndex = steps.lastIndex
     val currentStep = steps[stepIndex]
-
-    LaunchedEffect(currentStep, currentDraft.sourceLang, currentDraft.targetLang) {
-        if (currentStep != OnboardingStep.OFFLINE_LANGUAGE_DOWNLOAD ||
-            mlKitState.pair?.let { it != currentPair } == true
-        ) mlKitDownload.reset()
-        if (currentStep != OnboardingStep.OFFLINE_LANGUAGE_DOWNLOAD) return@LaunchedEffect
-        if (!OnboardingPolicy.isMlKitPairSupported(
-                currentDraft.sourceLang,
-                currentDraft.targetLang,
-            )
-        ) {
-            checkedDownloadState = MlKitDownloadState.Unsupported
-            return@LaunchedEffect
-        }
-        checkedDownloadState = MlKitDownloadState.Checking
-        checkedDownloadState = runCatching {
-            val missing = viewModel.missingMlKitLanguageModels(
-                currentDraft.sourceLang,
-                currentDraft.targetLang,
-            )
-            if (missing.isEmpty()) MlKitDownloadState.Ready
-            else MlKitDownloadState.Missing(missing)
-        }.getOrElse { MlKitDownloadState.Error(it.message ?: it.javaClass.simpleName) }
-    }
 
     LaunchedEffect(
         currentStep,
@@ -440,15 +376,12 @@ fun OnboardingScreen(
                         modifier = Modifier.weight(1f),
                         step = currentStep,
                         draft = currentDraft,
-                        downloadState = downloadState,
                         mangaDownloadState = mangaDownloadState,
                         recommendedModelsDownloadState = recommendedModelsDownloadState,
                         localLlmSupported = localLlmSupported,
                         saving = saving || navigating,
                         onDraftChange = { draft = it },
                         onTestCloudConnection = viewModel::testCloudConnection,
-                        onDownload = ::startMlKitDownload,
-                        onStopMlKitDownload = ::stopWaitingForMlKitDownload,
                         onDownloadRecommendedModels = ::requestRecommendedModelsDownload,
                         onDownloadMangaModels = ::requestMangaOfflineModelsDownload,
                         onNext = ::continueSetup,
@@ -461,15 +394,12 @@ fun OnboardingScreen(
                         modifier = Modifier.weight(1f),
                         step = currentStep,
                         draft = currentDraft,
-                        downloadState = downloadState,
                         mangaDownloadState = mangaDownloadState,
                         recommendedModelsDownloadState = recommendedModelsDownloadState,
                         localLlmSupported = localLlmSupported,
                         saving = saving || navigating,
                         onDraftChange = { draft = it },
                         onTestCloudConnection = viewModel::testCloudConnection,
-                        onDownload = ::startMlKitDownload,
-                        onStopMlKitDownload = ::stopWaitingForMlKitDownload,
                         onDownloadRecommendedModels = ::requestRecommendedModelsDownload,
                         onDownloadMangaModels = ::requestMangaOfflineModelsDownload,
                         onNext = ::continueSetup,
@@ -597,15 +527,12 @@ private fun Modifier.persistentVerticalScrollbar(
 private fun OnboardingPageSurface(
     step: OnboardingStep,
     draft: OnboardingDraft,
-    downloadState: MlKitDownloadState,
     mangaDownloadState: MangaOfflineDownloadState,
     recommendedModelsDownloadState: RecommendedModelsDownloadState,
     localLlmSupported: Boolean,
     saving: Boolean,
     onDraftChange: (OnboardingDraft) -> Unit,
     onTestCloudConnection: suspend (OnboardingDraft) -> TestResult,
-    onDownload: () -> Unit,
-    onStopMlKitDownload: () -> Unit,
     onDownloadRecommendedModels: () -> Unit,
     onDownloadMangaModels: () -> Unit,
     onNext: () -> Unit,
@@ -678,12 +605,6 @@ private fun OnboardingPageSurface(
                                 recommendedModelsDownloadState,
                                 onDownloadRecommendedModels,
                             )
-                        OnboardingStep.OFFLINE_LANGUAGE_DOWNLOAD -> MlKitDownloadPage(
-                            draft,
-                            downloadState,
-                            onDownload,
-                            onStopMlKitDownload,
-                        )
                         OnboardingStep.MANGA_OFFLINE_DOWNLOAD -> MangaOfflineDownloadPage(
                             state = mangaDownloadState,
                             includeSakura = localLlmSupported &&
@@ -704,7 +625,6 @@ private fun OnboardingPageSurface(
                         enabled = canContinue(
                             step,
                             draft,
-                            downloadState,
                             recommendedModelsDownloadState,
                             localLlmSupported,
                         ) && !saving,
@@ -1105,62 +1025,6 @@ private fun RecommendedModelsDownloadPage(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun MlKitDownloadPage(
-    draft: OnboardingDraft,
-    state: MlKitDownloadState,
-    onDownload: () -> Unit,
-    onStop: () -> Unit,
-) {
-    PageHeading(
-        icon = Icons.Default.Download,
-        title = stringResource(R.string.onboarding_mlkit_title),
-        body = stringResource(
-            R.string.onboarding_mlkit_body,
-            Languages.nameOf(androidx.compose.ui.platform.LocalContext.current, draft.sourceLang),
-            Languages.nameOf(androidx.compose.ui.platform.LocalContext.current, draft.targetLang),
-        ),
-    )
-    when (state) {
-        MlKitDownloadState.Checking -> StatusRow(
-            loading = true,
-            text = stringResource(R.string.onboarding_mlkit_checking),
-        )
-        is MlKitDownloadState.Missing -> {
-            Text(
-                stringResource(
-                    R.string.onboarding_mlkit_missing,
-                    state.languages.sorted().joinToString(", "),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            MlKitModelDownloadActions(false, stringResource(R.string.onboarding_mlkit_download), onDownload, onStop, requestId = 0)
-        }
-        is MlKitDownloadState.Downloading -> {
-            MlKitModelDownloadActions(true, stringResource(R.string.onboarding_mlkit_download), onDownload, onStop, requestId = state.requestId)
-        }
-        MlKitDownloadState.Ready -> StatusRow(
-            loading = false,
-            text = stringResource(R.string.onboarding_mlkit_ready),
-        )
-        MlKitDownloadState.Unsupported -> Text(
-            stringResource(R.string.onboarding_mlkit_unsupported),
-            color = MaterialTheme.colorScheme.error,
-        )
-        is MlKitDownloadState.Error -> {
-            if (state.download != null) {
-                MlKitModelDownloadFeedback(state.download)
-            } else {
-                Text(
-                    stringResource(R.string.onboarding_mlkit_error, state.detail),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            MlKitModelDownloadActions(false, stringResource(R.string.onboarding_mlkit_retry), onDownload, onStop, requestId = 0)
         }
     }
 }
@@ -1736,7 +1600,6 @@ private fun SummaryRow(label: String, value: String) {
 private fun canContinue(
     step: OnboardingStep,
     draft: OnboardingDraft,
-    downloadState: MlKitDownloadState,
     recommendedModelsDownloadState: RecommendedModelsDownloadState,
     localLlmSupported: Boolean,
 ): Boolean = when (step) {
@@ -1749,8 +1612,6 @@ private fun canContinue(
         draft.translationMethod != OnboardingTranslationMethod.OFFLINE -> true
         else -> OnboardingPolicy.canUseOfflineTranslation(draft, localLlmSupported)
     }
-    OnboardingStep.OFFLINE_LANGUAGE_DOWNLOAD ->
-        downloadState == MlKitDownloadState.Ready
     OnboardingStep.RECOMMENDED_MODELS_DOWNLOAD -> when (recommendedModelsDownloadState) {
         RecommendedModelsDownloadState.Checking ->
             !OnboardingPolicy.usesHyMt2MangaTranslation(draft)

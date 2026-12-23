@@ -37,6 +37,18 @@ private fun normalizeLoopFrameSimilarity(value: Float): Float =
 
 private fun normalizeLoopTextStableDuration(value: Long): Long = value.coerceIn(100L, 2000L)
 
+private fun parseOcrEngineName(raw: String?): OcrEngineKind {
+    val value = raw?.trim().orEmpty()
+    if (value.startsWith("ML_KIT_")) return OcrEngineKind.PADDLE_ONNX
+    return OcrEngineKind.entries.firstOrNull { it.name == value } ?: OcrEngineKind.PADDLE_ONNX
+}
+
+private fun parseTranslatorEngineName(raw: String?): TranslatorEngine {
+    val value = raw?.trim().orEmpty()
+    if (value == "GOOGLE_ML_KIT") return TranslatorEngine.OPENAI
+    return TranslatorEngine.entries.firstOrNull { it.name == value } ?: TranslatorEngine.OPENAI
+}
+
 @Singleton
 class SettingsRepository internal constructor(
     private val context: Context,
@@ -192,7 +204,6 @@ class SettingsRepository internal constructor(
         val LegacyFloatingWindowBorderStyle = stringPreferencesKey("floating_window_border_style")
         // 收藏的语言代码列表，逗号分隔（"ja,zh-CN,en"）。逗号不可能出现在 BCP-47 tag 里，分隔安全。
         val PinnedLangs = stringPreferencesKey("pinned_languages")
-        val MlKitRecentSourceLanguages = stringPreferencesKey("mlkit_recent_source_languages")
         val OverlayWrap = booleanPreferencesKey("overlay_allow_wrap")
         val OverlayCollision = booleanPreferencesKey("overlay_avoid_collision")
         val BaiduEndpoint = stringPreferencesKey("baidu_ocr_endpoint")
@@ -516,9 +527,7 @@ class SettingsRepository internal constructor(
     suspend fun migrateMangaOcrDetectorToV6SmallIfNeeded(): Boolean {
         var changed = false
         settingsStore.edit { prefs ->
-            val engine = runCatching {
-                OcrEngineKind.valueOf(prefs[Keys.OcrEngine].orEmpty())
-            }.getOrDefault(Settings().ocrEngine)
+            val engine = parseOcrEngineName(prefs[Keys.OcrEngine])
             val storedVersion = runCatching {
                 PaddleModelVersion.valueOf(prefs[Keys.PaddleVersion].orEmpty())
             }.getOrDefault(Settings().paddleModelVersion)
@@ -1022,7 +1031,6 @@ class SettingsRepository internal constructor(
                 next.floatingWindowAutoHideWhenObstructing
             prefs[Keys.CustomBorderStyle] = next.customBorderStyle.name
             prefs[Keys.PinnedLangs] = next.pinnedLanguages.joinToString(",")
-            prefs[Keys.MlKitRecentSourceLanguages] = next.mlKitRecentSourceLanguages.joinToString(",")
             prefs[Keys.OverlayWrap] = next.overlayAllowWrap
             prefs[Keys.OverlayCollision] = next.overlayAvoidCollision
             prefs[Keys.BaiduEndpoint] = next.baiduOcrEndpoint.name
@@ -1183,8 +1191,7 @@ class SettingsRepository internal constructor(
                         .getOrNull()
                 }
                 ?: default.openAiRequestOptions,
-            ocrEngine = runCatching { OcrEngineKind.valueOf(this[Keys.OcrEngine] ?: "") }
-                .getOrDefault(default.ocrEngine),
+            ocrEngine = parseOcrEngineName(this[Keys.OcrEngine] ?: default.ocrEngine.name),
             autoOcr = runCatching {
                 json.decodeFromString<AutoOcrSettings>(this[Keys.AutoOcr] ?: "{}").normalized()
             }.getOrDefault(default.autoOcr),
@@ -1373,8 +1380,9 @@ class SettingsRepository internal constructor(
             customFgColor = this[Keys.CustomFg] ?: default.customFgColor,
             customBorderColor = this[Keys.CustomBorder] ?: default.customBorderColor,
             customBorderWidth = this[Keys.CustomBorderW] ?: default.customBorderWidth,
-            translatorEngine = runCatching { TranslatorEngine.valueOf(this[Keys.TranslatorEng] ?: "") }
-                .getOrDefault(default.translatorEngine),
+            translatorEngine = parseTranslatorEngineName(
+                this[Keys.TranslatorEng] ?: default.translatorEngine.name
+            ),
             openAiProvider = runCatching { OpenAiProvider.valueOf(this[Keys.OpenAiProvider] ?: "") }
                 .getOrDefault(default.openAiProvider),
             translationGlossaryEnabled = this[Keys.TranslationGlossaryEnabled]
@@ -1429,11 +1437,6 @@ class SettingsRepository internal constructor(
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?: default.pinnedLanguages,
-            mlKitRecentSourceLanguages = this[Keys.MlKitRecentSourceLanguages]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?: default.mlKitRecentSourceLanguages,
             overlayAllowWrap = this[Keys.OverlayWrap] ?: default.overlayAllowWrap,
             overlayAvoidCollision = this[Keys.OverlayCollision] ?: default.overlayAvoidCollision,
             baiduOcrEndpoint = runCatching { BaiduOcrEndpoint.valueOf(this[Keys.BaiduEndpoint] ?: "") }

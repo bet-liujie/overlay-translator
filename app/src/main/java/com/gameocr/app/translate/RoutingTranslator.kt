@@ -30,7 +30,6 @@ class RoutingTranslator @Inject constructor(
     private val niuTrans: NiuTransTranslator,
     private val youdaoPicTrans: YoudaoPicTransTranslator,
     private val google: GoogleTranslator,
-    private val googleMlKit: MlKitOnDeviceTranslator,
     private val volc: VolcTranslator,
     private val baiduFanyi: BaiduFanyiTranslator,
     private val tencent: TencentTranslator,
@@ -122,26 +121,6 @@ class RoutingTranslator @Inject constructor(
 
     override fun handlesTranslationFailureRetry(settings: Settings): Boolean =
         engineFor(settings).handlesTranslationFailureRetry(settings)
-
-    suspend fun downloadMlKitLanguagePair(sourceLang: String, targetLang: String, timeoutSeconds: Int) {
-        googleMlKit.ensureLanguagePairModelsDownloaded(sourceLang, targetLang, timeoutSeconds)
-    }
-
-    suspend fun areMlKitLanguagePairModelsDownloaded(
-        sourceLang: String,
-        targetLang: String,
-    ): Boolean = googleMlKit.areLanguagePairModelsDownloaded(sourceLang, targetLang)
-
-    suspend fun getMissingMlKitLanguageModels(
-        sourceLang: String,
-        targetLang: String,
-    ): Set<String> = googleMlKit.getMissingLanguageModels(sourceLang, targetLang)
-
-    suspend fun getDownloadedMlKitLanguageModels(): Set<String> =
-        googleMlKit.getDownloadedLanguageModels()
-
-    suspend fun deleteMlKitSourceLanguageModel(sourceLang: String, targetLang: String) =
-        googleMlKit.deleteSourceLanguageModel(sourceLang, targetLang)
 
     internal suspend fun prewarmLocalModel(settings: Settings): LocalLlmPrewarmResult {
         val snapshot = localModelSnapshot(settings)
@@ -506,7 +485,6 @@ class RoutingTranslator @Inject constructor(
         TranslatorEngine.NIUTRANS -> niuTrans
         TranslatorEngine.YOUDAO_PICTRANS -> youdaoPicTrans
         TranslatorEngine.GOOGLE -> google
-        TranslatorEngine.GOOGLE_ML_KIT -> googleMlKit
         TranslatorEngine.VOLC -> volc
         TranslatorEngine.BAIDU_FANYI -> baiduFanyi
         TranslatorEngine.TENCENT -> tencent

@@ -44,7 +44,7 @@ class BilibiliEntryWiringTest {
         assertTrue(ui.contains("else if (bilibiliSelected)"))
         assertTrue(ui.contains("stringResource(R.string.settings_bilibili_index_hint)"))
         val testSection = ui.substringAfter("// —— 测试连接 ——").substringBefore("TranslatorConnectionTestPanel(")
-        assertTrue(testSection.contains("translatorEngine != TranslatorEngine.GOOGLE_ML_KIT"))
+        assertFalse(testSection.contains("GOOGLE_ML_KIT"))
         assertFalse("Bilibili must expose the shared connection test", testSection.contains("!bilibiliSelected"))
         val testCall = ui.substringAfter("viewModel.testTranslator(").substringBefore("onModels =")
         assertTrue(testCall.contains("openAiProvider = openAiProvider,"))

@@ -14,7 +14,6 @@ import com.gameocr.app.data.TranslationContextMode
 import com.gameocr.app.data.TranslatorEngine
 import com.gameocr.app.data.TtsProvider
 import com.gameocr.app.ocr.OcrLanguageCapability
-import com.gameocr.app.translate.MlKitLanguagePolicy
 import java.net.URI
 import java.util.Locale
 
@@ -27,7 +26,6 @@ enum class OnboardingStep {
     MANGA_DIRECTION,
     TRANSLATION_METHOD,
     RECOMMENDED_MODELS_DOWNLOAD,
-    OFFLINE_LANGUAGE_DOWNLOAD,
     MANGA_OFFLINE_DOWNLOAD,
     CLOUD_CONFIG,
     TTS,
@@ -212,13 +210,8 @@ object OnboardingPolicy {
             add(OnboardingStep.RECOMMENDED_MODELS_DOWNLOAD)
         }
         when (draft.translationMethod) {
-            OnboardingTranslationMethod.OFFLINE -> when (
-                offlineTranslatorEngine(draft, localLlmSupported)
-            ) {
-                TranslatorEngine.LOCAL_SAKURA,
-                TranslatorEngine.LOCAL_HY_MT2 -> Unit // Included with the model page above.
-                else -> add(OnboardingStep.OFFLINE_LANGUAGE_DOWNLOAD)
-            }
+            // Local GGUF models are covered by the model download pages above.
+            OnboardingTranslationMethod.OFFLINE -> Unit
             OnboardingTranslationMethod.CLOUD_LLM -> add(OnboardingStep.CLOUD_CONFIG)
         }
         add(OnboardingStep.TTS)
@@ -247,10 +240,6 @@ object OnboardingPolicy {
         return visibleSteps.indexOf(target)
     }
 
-    fun isMlKitPairSupported(sourceLang: String, targetLang: String): Boolean =
-        MlKitLanguagePolicy.isSupportedLanguageTag(sourceLang) &&
-            MlKitLanguagePolicy.isSupportedLanguageTag(targetLang)
-
     fun isSakuraPairSupported(sourceLang: String, targetLang: String): Boolean =
         sourceLang == "ja" && targetLang == "zh-CN"
 
@@ -273,8 +262,6 @@ object OnboardingPolicy {
         draft: OnboardingDraft,
         localLlmSupported: Boolean,
     ): TranslatorEngine = when {
-        draft.usage != OnboardingUsage.MANGA || !localLlmSupported ->
-            TranslatorEngine.GOOGLE_ML_KIT
         usesSakuraMangaTranslation(draft) -> TranslatorEngine.LOCAL_SAKURA
         else -> TranslatorEngine.LOCAL_HY_MT2
     }
@@ -282,30 +269,13 @@ object OnboardingPolicy {
     fun canUseOfflineTranslation(
         draft: OnboardingDraft,
         localLlmSupported: Boolean,
-    ): Boolean = when (offlineTranslatorEngine(draft, localLlmSupported)) {
-        TranslatorEngine.GOOGLE_ML_KIT ->
-            isMlKitPairSupported(draft.sourceLang, draft.targetLang)
-        else -> true
-    }
+    ): Boolean = localLlmSupported
 
     private fun normalizedSourceLanguage(sourceLang: String): String =
         sourceLang.trim().replace('_', '-')
 
     private fun isJapaneseSourceLanguage(sourceLang: String): Boolean =
         normalizedSourceLanguage(sourceLang).substringBefore('-').equals("ja", ignoreCase = true)
-
-    private fun mlKitOcrEngineForSourceLanguage(sourceLang: String): OcrEngineKind? {
-        val normalized = normalizedSourceLanguage(sourceLang)
-        val candidate = when (normalized.substringBefore('-').lowercase()) {
-            "ja" -> OcrEngineKind.ML_KIT_JAPANESE
-            "ko" -> OcrEngineKind.ML_KIT_KOREAN
-            "zh" -> OcrEngineKind.ML_KIT_CHINESE
-            else -> OcrEngineKind.ML_KIT_LATIN
-        }
-        return candidate.takeIf {
-            OcrLanguageCapability.supports(it, normalized)
-        }
-    }
 
     private fun supportsPaddleV6Small(sourceLang: String): Boolean =
         OcrLanguageCapability.supports(
@@ -322,13 +292,8 @@ object OnboardingPolicy {
                 paddleModelVersion = PaddleModelVersion.V5_KOREAN,
             )
 
-    /**
-     * Everyday use prioritizes ML Kit when it has a recognizer for the source language.
-     * If it does not, fall back to PaddleOCR v6 Small.
-     */
     fun ocrEngineForSourceLanguage(sourceLang: String): OcrEngineKind =
-        mlKitOcrEngineForSourceLanguage(sourceLang)
-            ?: OcrEngineKind.PADDLE_ONNX
+        OcrEngineKind.PADDLE_ONNX
 
     fun recommendedOcrEngine(draft: OnboardingDraft): OcrEngineKind =
         when (draft.usage) {
@@ -337,8 +302,7 @@ object OnboardingPolicy {
                 usesJapaneseMangaOcr(draft) -> OcrEngineKind.MANGA_OCR_JA
                 supportsPaddleV5Korean(draft.sourceLang) -> OcrEngineKind.PADDLE_ONNX
                 supportsPaddleV6Small(draft.sourceLang) -> OcrEngineKind.PADDLE_ONNX
-                else -> mlKitOcrEngineForSourceLanguage(draft.sourceLang)
-                    ?: OcrEngineKind.PADDLE_ONNX
+                else -> OcrEngineKind.PADDLE_ONNX
             }
         }
 
@@ -475,7 +439,6 @@ object OnboardingPolicy {
             },
             translationMethod = if (
                 settings.translatorEngine in setOf(
-                    TranslatorEngine.GOOGLE_ML_KIT,
                     TranslatorEngine.LOCAL_SAKURA,
                     TranslatorEngine.LOCAL_HY_MT2,
                 TranslatorEngine.LOCAL_INDEX_TRANSLATE,

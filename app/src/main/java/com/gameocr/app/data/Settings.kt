@@ -42,7 +42,7 @@ data class Settings(
     val targetLang: String = "zh-CN",
     val promptTemplate: String = DEFAULT_PROMPT,
     val openAiRequestOptions: OpenAiRequestOptions = OpenAiRequestOptions(),
-    val ocrEngine: OcrEngineKind = OcrEngineKind.ML_KIT_AUTO,
+    val ocrEngine: OcrEngineKind = OcrEngineKind.PADDLE_ONNX,
     val autoOcr: AutoOcrSettings = AutoOcrSettings(),
     val captureLoopIntervalMs: Long = 2000L,
     val loopTriggerMode: LoopTriggerMode = LoopTriggerMode.SETTLED_PAGE,
@@ -316,7 +316,6 @@ data class Settings(
      */
     val pinnedLanguages: List<String> = emptyList(),
     /** ML Kit 端侧翻译最近使用的源语言，按最近使用顺序保存，最多四个。 */
-    val mlKitRecentSourceLanguages: List<String> = listOf("en", "zh-CN", "ja", "ko"),
     /**
      * 明文 HTTP 白名单 host 列表（仅 hostname / IP，不含 scheme / port / path）。
      * 默认严格模式仅放行私有/回环地址；这里追加的 host 也允许明文访问，用于无 HTTPS 的可信外网服务。
@@ -629,7 +628,7 @@ data class TranslationPreset(
     val promptTemplate: String = Settings.DEFAULT_PROMPT,
     val openAiRequestOptions: OpenAiRequestOptions = OpenAiRequestOptions(),
     val dictionaryPrompt: String = Settings.DEFAULT_DICTIONARY_PROMPT,
-    val ocrEngine: OcrEngineKind = OcrEngineKind.ML_KIT_AUTO,
+    val ocrEngine: OcrEngineKind = OcrEngineKind.PADDLE_ONNX,
     val preprocess: PreprocessOptions = PreprocessOptions(),
     val renderMode: RenderMode = RenderMode.BLOCKS,
     val translationBlockInteractionMode: TranslationBlockInteractionMode =
@@ -1420,7 +1419,22 @@ enum class DictionaryLookupMode {
     ONLINE,
 }
 
-@Serializable
+/** Legacy values removed in the lite build fall back to the default engine instead of failing. */
+object TranslatorEngineSerializer : KSerializer<TranslatorEngine> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("TranslatorEngine", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: TranslatorEngine) =
+        encoder.encodeString(value.name)
+
+    override fun deserialize(decoder: Decoder): TranslatorEngine {
+        val raw = decoder.decodeString().trim()
+        if (raw == "GOOGLE_ML_KIT") return TranslatorEngine.OPENAI
+        return TranslatorEngine.entries.firstOrNull { it.name == raw } ?: TranslatorEngine.OPENAI
+    }
+}
+
+@Serializable(with = TranslatorEngineSerializer::class)
 enum class TranslatorEngine {
     /** OpenAI 兼容 LLM（DeepSeek / SiliconFlow / GPT / 自架 Ollama 等）。 */
     OPENAI,
@@ -1439,11 +1453,6 @@ enum class TranslatorEngine {
      * Google 翻译（非官方端点，无需 key）。谷歌可能随时限流 / 改端点 / 拒绝。国内需代理。
      */
     GOOGLE,
-    /**
-     * 端侧翻译的内部路由值，UI 仅显示拉丁 / 中文 / 日文 / 韩文四个源语言入口。
-     * 底层使用 Google ML Kit，要求明确的 sourceLang；首次实际翻译时按需下载模型。
-     */
-    GOOGLE_ML_KIT,
     /**
      * 火山引擎机器翻译（open.volcengineapi.com）。原生支持 TextList 批量；走 Volcengine SignV4
      * 鉴权（service=translate / region=cn-north-1）。需要在火山控制台开通"机器翻译"并拿 AK/SK。
@@ -1722,22 +1731,30 @@ enum class TencentOcrLanguage(
     }
 }
 
-@Serializable
+/** Legacy ML Kit OCR names fall back to Paddle ONNX instead of failing deserialization. */
+object OcrEngineKindSerializer : KSerializer<OcrEngineKind> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("OcrEngineKind", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: OcrEngineKind) =
+        encoder.encodeString(value.name)
+
+    override fun deserialize(decoder: Decoder): OcrEngineKind {
+        val raw = decoder.decodeString().trim()
+        return OcrEngineKind.entries.firstOrNull { it.name == raw } ?: OcrEngineKind.PADDLE_ONNX
+    }
+}
+
+@Serializable(with = OcrEngineKindSerializer::class)
 enum class OcrEngineKind {
     UMI_OCR,          // Umi-OCR HTTP service running on LAN/PC.
     LUNA_OCR,         // LunaTranslator HTTP service running on LAN/PC.
-    ML_KIT_AUTO,      // 自动选 latin / 日 / 韩 / 中（按文字类型探测）
-    ML_KIT_LATIN,
-    ML_KIT_JAPANESE,
-    ML_KIT_CHINESE,
-    ML_KIT_KOREAN,    // ML Kit 韩文识别器（端侧、~20MB 模型按需下载）
     BAIDU,            // 百度通用文字识别（云端，需要 API Key + Secret）
     TENCENT,          // 腾讯云 GeneralBasicOCR（云端，需要 SecretId + SecretKey）
     YOUDAO,           // 有道智云通用文字识别 ocrapi（云端，需要 AppKey + AppSecret）
     PADDLE_AI_STUDIO, // PaddleOCR AI Studio async jobs API (cloud, requires bearer token)
     PADDLE_ONNX,      // PaddleOCR PP-OCRv5 mobile (ONNX Runtime 端侧，按需下载模型)
     MANGA_OCR_JA,     // l0wgear/manga-ocr-2025-onnx 日漫专用（端侧；复用 PaddleOCR DBNet 检测；~140MB 按需下载，需开代理）
-    ML_KIT_DEVANAGARI, // Optional Google Play services OCR module.
 }
 
 @Serializable
@@ -1756,17 +1773,13 @@ enum class LoopTextRegionMode {
 
 /**
  * 此引擎是否要求 [CaptureService] 跳过 [PreprocessOptions.invert] / [PreprocessOptions.binarize]
- * 预处理，保留原图的颜色、灰阶和抗锯齿边缘。MANGA_OCR_JA 依赖漫画原图细节；ML Kit
- * Japanese 的字符识别也会被全屏 Otsu 二值化破坏细笔画和描边，因此两者走保真输入路径。
- * ML_KIT_AUTO 在 OCR 开始后才选定引擎，所以调用方同样传原图，由
- * [com.gameocr.app.ocr.AutoOcrPreprocessPolicy] 只对能接受反色 / 二值化的候选引擎再做一次。
+ * 预处理，保留原图的颜色、灰阶和抗锯齿边缘。MANGA_OCR_JA 依赖漫画原图细节。
  *
  * 注：[PreprocessOptions.upscale2x] 仍会应用——DBNet 对小字检测有帮助，对 manga-ocr 224×224
  * squash resize 后无副作用。
  */
 val OcrEngineKind.needsRawBitmap: Boolean
-    get() = this == OcrEngineKind.MANGA_OCR_JA || this == OcrEngineKind.ML_KIT_JAPANESE ||
-        this == OcrEngineKind.ML_KIT_AUTO
+    get() = this == OcrEngineKind.MANGA_OCR_JA
 
 fun Settings.dbnetUnclipRatioFor(engine: OcrEngineKind): Float =
     if (engine == OcrEngineKind.MANGA_OCR_JA) {

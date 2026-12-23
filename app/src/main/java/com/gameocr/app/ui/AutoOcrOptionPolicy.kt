@@ -13,7 +13,7 @@ internal typealias AutoOcrOptionGroup = OcrEngineGroup
 internal enum class AutoOcrOptionState { CHECKING, READY, DOWNLOAD, DOWNLOADING, UNCONFIGURED, UNSUPPORTED }
 
 internal fun autoOcrOptionGroup(route: AutoOcrRoute?): AutoOcrOptionGroup =
-    OcrEngineCatalog.option(route?.engine ?: OcrEngineKind.ML_KIT_AUTO).group
+    OcrEngineCatalog.option(route?.engine ?: OcrEngineKind.PADDLE_ONNX).group
 
 internal fun autoOcrCanSelect(settings: Settings, language: String, route: AutoOcrRoute?,
     state: AutoOcrOptionState): Boolean = state == AutoOcrOptionState.READY &&

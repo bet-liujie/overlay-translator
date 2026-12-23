@@ -18,7 +18,6 @@ class TranslationPromptContextPolicyTest {
             TranslatorEngine.NIUTRANS to TranslationPromptContextStrategy.NONE,
             TranslatorEngine.YOUDAO_PICTRANS to TranslationPromptContextStrategy.NONE,
             TranslatorEngine.GOOGLE to TranslationPromptContextStrategy.NONE,
-            TranslatorEngine.GOOGLE_ML_KIT to TranslationPromptContextStrategy.NONE,
             TranslatorEngine.VOLC to TranslationPromptContextStrategy.NONE,
             TranslatorEngine.BAIDU_FANYI to TranslationPromptContextStrategy.NONE,
             TranslatorEngine.TENCENT to TranslationPromptContextStrategy.NONE,

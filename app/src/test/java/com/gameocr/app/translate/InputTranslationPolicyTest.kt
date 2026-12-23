@@ -41,16 +41,6 @@ class InputTranslationPolicyTest {
                 InputTranslationPreparationError.UNSUPPORTED_ENGINE,
             ),
             Case(
-                "mlkit cannot reverse from auto",
-                "hello",
-                Settings(
-                    sourceLang = "zh-CN",
-                    targetLang = "auto",
-                    translatorEngine = TranslatorEngine.GOOGLE_ML_KIT,
-                ),
-                InputTranslationPreparationError.UNSUPPORTED_ENGINE,
-            ),
-            Case(
                 "sakura unsupported reverse language",
                 "hello",
                 Settings(
@@ -74,7 +64,6 @@ class InputTranslationPolicyTest {
             Case("OpenAI compatible", TranslatorEngine.OPENAI),
             Case("Anthropic compatible", TranslatorEngine.ANTHROPIC),
             Case("Hy-MT2", TranslatorEngine.LOCAL_HY_MT2),
-            Case("ML Kit", TranslatorEngine.GOOGLE_ML_KIT),
         ).forEach { case ->
             val original = Settings(
                 sourceLang = "ja",

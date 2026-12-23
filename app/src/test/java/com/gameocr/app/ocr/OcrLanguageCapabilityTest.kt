@@ -63,7 +63,7 @@ class OcrLanguageCapabilityTest {
     @Test
     fun eastSlavicRecommendationPrefersLocalEvenWithCloudCredentials_tableDriven() {
         for (code in listOf("ru", "ru-RU", "RU_ru", "be-BY", "uk-UA")) {
-            for (engine in listOf(OcrEngineKind.ML_KIT_LATIN, OcrEngineKind.PADDLE_ONNX,
+            for (engine in listOf(OcrEngineKind.PADDLE_ONNX, OcrEngineKind.UMI_OCR,
                 OcrEngineKind.BAIDU, OcrEngineKind.TENCENT)) {
                 for (hasKeys in listOf(false, true)) {
                     val rec = OcrLanguageCapability.recommendFor(
@@ -75,7 +75,7 @@ class OcrLanguageCapabilityTest {
                 }
             }
         }
-        org.junit.Assert.assertEquals(OcrEngineKind.ML_KIT_LATIN,
+        org.junit.Assert.assertEquals(OcrEngineKind.PADDLE_ONNX,
             OcrLanguageCapability.recommendFor("en")!!.engine)
         assertNull(OcrLanguageCapability.preferredPaddleModelVersion("bg"))
         assertNull(OcrLanguageCapability.preferredPaddleModelVersion("auto"))

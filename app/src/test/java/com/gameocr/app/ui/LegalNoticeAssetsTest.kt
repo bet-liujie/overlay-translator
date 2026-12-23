@@ -231,39 +231,6 @@ class LegalNoticeAssetsTest {
     }
 
     @Test
-    fun mlKitDataDisclosure_isVisibleInSettingsAndNotices() {
-        data class Case(val name: String, val file: File, val markers: List<String>)
-
-        listOf(
-            Case(
-                "settings screen",
-                moduleFile("src/main/java/com/gameocr/app/ui/SettingsScreen.kt"),
-                listOf("R.string.settings_mlkit_data_disclosure"),
-            ),
-            Case(
-                "English resources",
-                moduleFile("src/main/res/values/strings.xml"),
-                listOf("settings_mlkit_data_disclosure", "Captured images, source text, and translations are not sent to Google"),
-            ),
-            Case(
-                "Chinese resources",
-                moduleFile("src/main/res/values-zh-rCN/strings.xml"),
-                listOf("settings_mlkit_data_disclosure", "截屏、原文和译文不会发送给 Google"),
-            ),
-            Case(
-                "third-party notices",
-                moduleFile("src/main/assets/third_party_notices.txt"),
-                listOf("Input images and text are processed on-device", "performance and utilization metrics"),
-            ),
-        ).forEach { case ->
-            val text = case.file.readText()
-            case.markers.forEach { marker ->
-                assertTrue("${case.name}: missing $marker", text.contains(marker))
-            }
-        }
-    }
-
-    @Test
     fun legalNotices_areRenderedOnDedicatedScreen() {
         val aboutSource = moduleFile("src/main/java/com/gameocr/app/ui/MainScreen.kt").readText()
         val activitySource = moduleFile("src/main/java/com/gameocr/app/ui/MainActivity.kt").readText()

@@ -21,7 +21,6 @@ class TranslationPromptContextCapabilityTest {
             Case(TranslatorEngine.NIUTRANS, false),
             Case(TranslatorEngine.YOUDAO_PICTRANS, false),
             Case(TranslatorEngine.GOOGLE, false),
-            Case(TranslatorEngine.GOOGLE_ML_KIT, false),
             Case(TranslatorEngine.VOLC, false),
             Case(TranslatorEngine.BAIDU_FANYI, false),
             Case(TranslatorEngine.TENCENT, false),

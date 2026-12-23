@@ -232,7 +232,7 @@ class SettingsRepositoryBehaviorTest {
     @Test fun autoOcrAutoSavePersistsOnlyMappingAndReopens_tableDriven() = runBlocking {
         val root = Files.createTempDirectory("auto-ocr-auto-save-test").toFile()
         val repository = fileBackedRepository(root)
-        repository.update { it.copy(ocrEngine = OcrEngineKind.ML_KIT_KOREAN,
+        repository.update { it.copy(ocrEngine = OcrEngineKind.PADDLE_ONNX,
             promptTemplate = "keep prompt", apiKey = "local-test-only", apiTimeoutSeconds = 43) }
         val baseline = repository.get()
         val saver = com.gameocr.app.ui.AutoOcrSettingsSaver(this) { value ->
@@ -248,7 +248,7 @@ class SettingsRepositoryBehaviorTest {
     }
 
     @Test fun autoOcrMappings_roundTripAndDoNotChangeManualSelection_tableDriven() = runBlocking {
-        for (manual in listOf(OcrEngineKind.ML_KIT_AUTO, OcrEngineKind.ML_KIT_CHINESE, OcrEngineKind.PADDLE_ONNX)) {
+        for (manual in listOf(OcrEngineKind.PADDLE_ONNX, OcrEngineKind.MANGA_OCR_JA)) {
             val root = Files.createTempDirectory("auto-ocr-settings-test").toFile()
             val repository = fileBackedRepository(root)
             repository.update { it.copy(ocrEngine = manual, apiKey = "local-test-only", apiTimeoutSeconds = 41) }
@@ -533,7 +533,6 @@ class SettingsRepositoryBehaviorTest {
             Case("Manga small remains", OcrEngineKind.MANGA_OCR_JA, PaddleModelVersion.V6_SMALL, PaddleModelVersion.V6_SMALL),
             Case("general Paddle V5 remains", OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V5_MOBILE, PaddleModelVersion.V5_MOBILE),
             Case("general Paddle medium remains", OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V6_MEDIUM, PaddleModelVersion.V6_MEDIUM),
-            Case("ML Kit keeps stored choice", OcrEngineKind.ML_KIT_JAPANESE, PaddleModelVersion.V6_TINY, PaddleModelVersion.V6_TINY),
         )
 
         cases.forEach { case ->
@@ -757,7 +756,6 @@ class SettingsRepositoryBehaviorTest {
             mergeAdjacentBlocks = true,
             mergeStrength = MergeStrength.ALL,
             pinnedLanguages = listOf("ja", "zh-TW", "en"),
-            mlKitRecentSourceLanguages = listOf("ru", "en", "ja", "ko"),
             cleartextAllowedHosts = listOf("192.168.0.2", "localhost"),
             floatingMenuItemOrder = FloatingMenu.DEFAULT_ORDER.reversed(),
             arcMenuPageSize = 5,

@@ -19,8 +19,7 @@ data class AutoOcrSettings(
 ) {
     fun normalized() = copy(
         routes = routes.entries
-            .filter { (code, route) -> code.isNotBlank() && languageKey(code) != "auto" &&
-                route.engine != OcrEngineKind.ML_KIT_AUTO }
+            .filter { (code, route) -> code.isNotBlank() && languageKey(code) != "auto" }
             .associate { (code, route) -> languageKey(code) to route }
             .toSortedMap(),
         additionalLanguages = additionalLanguages.map(::languageKey)
@@ -43,19 +42,26 @@ data class AutoOcrSettings(
             OcrLanguageCapability.preferredPaddleModelVersion(code)?.let {
                 return AutoOcrRoute(OcrEngineKind.PADDLE_ONNX, it)
             }
-            val engine = when (code) {
-                "zh" -> OcrEngineKind.ML_KIT_CHINESE
-                "ja" -> OcrEngineKind.ML_KIT_JAPANESE
-                "ko" -> OcrEngineKind.ML_KIT_KOREAN
-                "hi", "mr", "ne", "sa" -> OcrEngineKind.ML_KIT_DEVANAGARI
-                else -> OcrEngineKind.ML_KIT_LATIN.takeIf {
-                    OcrLanguageCapability.supports(it, code)
-                }
+            if (code == "ko") {
+                return AutoOcrRoute(OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V5_KOREAN)
             }
-            if (engine != null) return AutoOcrRoute(engine)
-            return AutoOcrRoute(OcrEngineKind.PADDLE_ONNX).takeIf {
-                OcrLanguageCapability.supports(it.engine, code, paddleModelVersion = it.paddleVersion)
+            if (OcrLanguageCapability.supports(
+                    engine = OcrEngineKind.PADDLE_ONNX,
+                    sourceCode = code,
+                    paddleModelVersion = PaddleModelVersion.V6_SMALL,
+                )
+            ) {
+                return AutoOcrRoute(OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V6_SMALL)
             }
+            if (OcrLanguageCapability.supports(
+                    engine = OcrEngineKind.PADDLE_ONNX,
+                    sourceCode = code,
+                    paddleModelVersion = PaddleModelVersion.V5_MOBILE,
+                )
+            ) {
+                return AutoOcrRoute(OcrEngineKind.PADDLE_ONNX, PaddleModelVersion.V5_MOBILE)
+            }
+            return null
         }
     }
 }
@@ -82,7 +88,6 @@ object AutoOcrRoutingPolicy {
     }
 
     fun supports(settings: Settings, language: String, route: AutoOcrRoute): Boolean {
-        if (route.engine == OcrEngineKind.ML_KIT_AUTO) return false
         val effective = settingsFor(settings, language, route)
         return OcrLanguageCapability.supports(effective, effective.sourceLang)
     }
@@ -97,7 +102,6 @@ object AutoOcrRoutingPolicy {
         OcrEngineKind.PADDLE_AI_STUDIO -> settings.paddleAiStudioToken.isNotBlank()
         OcrEngineKind.UMI_OCR -> settings.umiOcrBaseUrl.isNotBlank()
         OcrEngineKind.LUNA_OCR -> settings.lunaOcrBaseUrl.isNotBlank()
-        OcrEngineKind.ML_KIT_AUTO -> false
         else -> true
     }
 

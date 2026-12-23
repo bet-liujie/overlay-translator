@@ -295,7 +295,7 @@ class SettingsFieldPolicyTest {
 
         val decoded = SettingsFieldPolicy.decodePortable(JsonObject(values))
 
-        assertEquals(listOf("translatorEngine"), decoded.skippedFields)
+        assertEquals(emptyList<String>(), decoded.skippedFields)
         assertEquals(Settings().translatorEngine, decoded.settings.translatorEngine)
         assertEquals("zh-TW", decoded.settings.targetLang)
     }

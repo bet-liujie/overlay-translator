@@ -44,8 +44,6 @@ class TranslationVisualContextPolicyTest {
                 TranslationContextMode.FAST_PER_SEGMENT, RenderMode.FLOATING_WINDOW, false, true, true),
             Case("Sakura ignores toggle", TranslatorEngine.LOCAL_SAKURA,
                 TranslationContextMode.PAGE_CONTEXT, RenderMode.FLOATING_WINDOW, true, true, false),
-            Case("ML Kit ignores toggle", TranslatorEngine.GOOGLE_ML_KIT,
-                TranslationContextMode.PAGE_CONTEXT, RenderMode.FLOATING_WINDOW, true, true, false),
             Case("toggle off", TranslatorEngine.OPENAI, TranslationContextMode.PAGE_CONTEXT,
                 RenderMode.FLOATING_WINDOW, true, false, false),
         ).forEach { case ->

@@ -6,7 +6,7 @@ import com.gameocr.app.data.Settings
 
 interface OcrEngine {
     /** 在 [bitmap] 上跑 OCR。区域识别由调用方裁剪后传入。 */
-    suspend fun recognize(bitmap: Bitmap, kind: OcrEngineKind = OcrEngineKind.ML_KIT_AUTO): List<TextBlock>
+    suspend fun recognize(bitmap: Bitmap, kind: OcrEngineKind = OcrEngineKind.PADDLE_ONNX): List<TextBlock>
 
     /**
      * Runs OCR with the immutable settings snapshot already captured by the caller.
@@ -20,7 +20,7 @@ interface OcrEngine {
         settings: Settings,
     ): List<TextBlock> = recognize(bitmap, kind)
 
-    /** 释放底层资源（ML Kit recognizer / Paddle ONNX session 等）。 */
+    /** 释放底层资源（Paddle ONNX session 等）。 */
     fun close()
 }
 

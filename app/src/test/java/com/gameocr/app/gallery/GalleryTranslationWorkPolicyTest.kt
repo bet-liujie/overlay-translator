@@ -18,7 +18,6 @@ class GalleryTranslationWorkPolicyTest {
             Case(TranslatorEngine.OPENAI, "  \n", R.string.err_openai_no_api_key),
             Case(TranslatorEngine.OPENAI, "configured", null),
             Case(TranslatorEngine.GOOGLE, "", null),
-            Case(TranslatorEngine.GOOGLE_ML_KIT, "", null),
             Case(TranslatorEngine.LOCAL_SAKURA, "", null),
         ).forEach { case ->
             assertEquals(
@@ -202,9 +201,9 @@ class GalleryTranslationWorkPolicyTest {
 
         listOf(
             Case(
-                "fully local ML Kit",
-                OcrEngineKind.ML_KIT_AUTO,
-                TranslatorEngine.GOOGLE_ML_KIT,
+                "fully local Paddle and local LLM",
+                OcrEngineKind.PADDLE_ONNX,
+                TranslatorEngine.LOCAL_HY_MT2,
                 false,
             ),
             Case(
@@ -216,7 +215,7 @@ class GalleryTranslationWorkPolicyTest {
             Case(
                 "cloud OCR with local translation",
                 OcrEngineKind.BAIDU,
-                TranslatorEngine.GOOGLE_ML_KIT,
+                TranslatorEngine.LOCAL_HY_MT2,
                 true,
             ),
             Case(
@@ -233,7 +232,7 @@ class GalleryTranslationWorkPolicyTest {
             ),
             Case(
                 "end to end picture translation",
-                OcrEngineKind.ML_KIT_AUTO,
+                OcrEngineKind.PADDLE_ONNX,
                 TranslatorEngine.YOUDAO_PICTRANS,
                 true,
             ),

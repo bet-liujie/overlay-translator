@@ -283,11 +283,6 @@ object SettingsFieldPolicy {
         portable("mergeAdjacentBlocks", R.string.settings_search_item_merge_adjacent),
         portable("mergeStrength", R.string.settings_search_item_merge_strength),
         portable("pinnedLanguages", R.string.settings_search_item_source_lang, SettingsDiagnostic.SUMMARY),
-        deviceLocal(
-            "mlKitRecentSourceLanguages",
-            R.string.settings_search_item_source_lang,
-            SettingsDiagnostic.SUMMARY,
-        ),
         privateConnection("cleartextAllowedHosts", R.string.settings_search_item_cleartext_hosts),
         portable("floatingMenuItemOrder", R.string.settings_search_item_arc_menu_order, SettingsDiagnostic.SUMMARY),
         portable("arcMenuPageSize", R.string.settings_search_item_arc_menu_order),

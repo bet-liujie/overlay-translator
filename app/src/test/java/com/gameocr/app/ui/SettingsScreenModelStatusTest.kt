@@ -1750,7 +1750,6 @@ class SettingsScreenModelStatusTest {
             Case("Umi local HTTP OCR is not cloud cost warning", OcrEngineKind.UMI_OCR, true, false),
             Case("Luna local HTTP OCR is not cloud cost warning", OcrEngineKind.LUNA_OCR, true, false),
             Case("Baidu cloud OCR does not warn when upscale is off", OcrEngineKind.BAIDU, false, false),
-            Case("ML Kit auto is on-device", OcrEngineKind.ML_KIT_AUTO, true, false),
             Case("PaddleOCR is on-device", OcrEngineKind.PADDLE_ONNX, true, false),
             Case("Manga OCR is on-device", OcrEngineKind.MANGA_OCR_JA, true, false),
         )

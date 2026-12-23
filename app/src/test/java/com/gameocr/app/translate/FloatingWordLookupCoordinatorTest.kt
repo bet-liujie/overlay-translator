@@ -84,7 +84,6 @@ class FloatingWordLookupCoordinatorTest {
     fun onlineLookup_tableDriven_rejectsNonCloudEnginesWithoutFallback() = runBlocking {
         listOf(
             TranslatorEngine.DEEPL,
-            TranslatorEngine.GOOGLE_ML_KIT,
             TranslatorEngine.LOCAL_SAKURA,
         ).forEach { engine ->
             val translator = TrackingTranslator(WordResult(definitions = listOf("不应调用")))

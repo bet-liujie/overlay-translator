@@ -25,7 +25,6 @@ class TranslationContextModeAvailabilityTest {
             Case(TranslatorEngine.LOCAL_INDEX_TRANSLATE, true),
             Case(TranslatorEngine.LOCAL_QWEN3, true),
             Case(TranslatorEngine.NIUTRANS, false),
-            Case(TranslatorEngine.GOOGLE_ML_KIT, false),
             Case(TranslatorEngine.GOOGLE, false),
             Case(TranslatorEngine.DEEPL, false),
             Case(TranslatorEngine.YOUDAO_PICTRANS, false),
