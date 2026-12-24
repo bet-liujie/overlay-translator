@@ -375,7 +375,7 @@ data class Settings(
      */
     val dictionaryPrompt: String = DEFAULT_DICTIONARY_PROMPT,
     /** 端侧 LLM 上下文窗口大小（token）。屏译 OCR 段落短，2048 足够；越大越占内存。 */
-    val localLlmContextSize: Int = 2048,
+    val localLlmContextSize: Int = 1024,
     /** 端侧 LLM 单次最长生成 token 数。屏译场景译文很少超过 256 token。 */
     val localLlmMaxNewTokens: Int = 256,
     /** Device-local imported GGUF selection; never included in settings exports. */
@@ -673,7 +673,7 @@ data class TranslationPreset(
     val translationOutputDirection: TranslationOutputDirection = TranslationOutputDirection.FOLLOW_RECOGNITION,
     val translationGlossaryEnabled: Boolean = true,
     val sendAppNameToTranslator: Boolean = false,
-    val localLlmContextSize: Int = 2048,
+    val localLlmContextSize: Int = 1024,
     val localLlmMaxNewTokens: Int = 256,
     val dbnetProbThresh: Float? = null,
     val dbnetBoxScoreThresh: Float? = null,

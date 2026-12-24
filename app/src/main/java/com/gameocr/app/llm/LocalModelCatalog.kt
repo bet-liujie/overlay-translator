@@ -32,7 +32,7 @@ import timber.log.Timber
 /** Local-only model settings. Neither the registry nor the model files are settings exports. */
 @Serializable
 data class LocalModelConfig(
-    val contextTokens: Int = 2048,
+    val contextTokens: Int = 1024,
     val maxNewTokens: Int = 256,
     val translationPrompt: String = "",
     val temperature: Float? = null,
@@ -51,8 +51,8 @@ data class LocalModelConfig(
      */
     @SerialName("useMmap") val legacyUseMmap: Boolean? = null,
     @SerialName("useMlock") val legacyUseMlock: Boolean? = null,
-    val cacheTypeK: String = "f16",
-    val cacheTypeV: String = "f16",
+    val cacheTypeK: String = "q8_0",
+    val cacheTypeV: String = "q8_0",
     val flashAttention: String = "auto",
     val gpuLayers: Int = 0,
     val idleUnloadMinutes: Int = 5,

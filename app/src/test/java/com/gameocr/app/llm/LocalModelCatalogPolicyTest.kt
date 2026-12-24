@@ -33,15 +33,15 @@ class LocalModelCatalogPolicyTest {
             Case(LocalModelConfig(contextTokens = 512, batchTokens = 2048, microBatchTokens = 2048),
                 LocalModelConfig(contextTokens = 512)),
             Case(LocalModelConfig(batchTokens = 9999, microBatchTokens = 9999),
-                LocalModelConfig(batchTokens = 2048, microBatchTokens = 2048)),
+                LocalModelConfig(batchTokens = 1024, microBatchTokens = 1024)),
             Case(LocalModelConfig(batchTokens = 64, microBatchTokens = 512),
                 LocalModelConfig(batchTokens = 64, microBatchTokens = 64)),
             Case(LocalModelConfig(cacheTypeK = " Q8_0 ", cacheTypeV = " Q4_0 ", flashAttention = " ON "),
                 LocalModelConfig(cacheTypeK = "q8_0", cacheTypeV = "q4_0", flashAttention = "on")),
             Case(LocalModelConfig(cacheTypeK = "unknown", cacheTypeV = "unknown", flashAttention = "unknown"),
-                LocalModelConfig()),
+                LocalModelConfig(cacheTypeK = "f16", cacheTypeV = "f16")),
             Case(LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "q8_0", flashAttention = "off"),
-                LocalModelConfig(cacheTypeK = "q4_0", flashAttention = "off")),
+                LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "f16", flashAttention = "off")),
             Case(LocalModelConfig(gpuLayers = -9, idleUnloadMinutes = -1),
                 LocalModelConfig(gpuLayers = -1, idleUnloadMinutes = 0)),
             Case(LocalModelConfig(gpuLayers = 1000, idleUnloadMinutes = 90),
@@ -56,12 +56,12 @@ class LocalModelCatalogPolicyTest {
     fun fingerprint_coversEveryConfigFieldAndCanonicalNormalization() {
         val baseline = LocalModelConfig()
         listOf(
-            baseline.copy(contextTokens = 1024), baseline.copy(maxNewTokens = 512),
+            baseline.copy(contextTokens = 2048), baseline.copy(maxNewTokens = 512),
             baseline.copy(translationPrompt = "Only the translation."), baseline.copy(temperature = 0f),
             baseline.copy(topP = 0.8f), baseline.copy(topK = 20), baseline.copy(repeatPenalty = 1.1f),
             baseline.copy(generationThreads = 1), baseline.copy(promptThreads = 1),
             baseline.copy(batchTokens = 256, microBatchTokens = 256), baseline.copy(microBatchTokens = 64),
-            baseline.copy(loadMode = LocalModelLoadMode.NONE), baseline.copy(loadMode = LocalModelLoadMode.MMAP_MLOCK), baseline.copy(cacheTypeK = "q8_0"),
+            baseline.copy(loadMode = LocalModelLoadMode.NONE), baseline.copy(loadMode = LocalModelLoadMode.MMAP_MLOCK), baseline.copy(cacheTypeK = "q4_0"),
             baseline.copy(cacheTypeV = "q4_0"), baseline.copy(flashAttention = "off"),
             baseline.copy(gpuLayers = -1), baseline.copy(idleUnloadMinutes = 0),
         ).forEach { assertNotEquals(baseline.fingerprint(), it.fingerprint()) }
@@ -76,7 +76,7 @@ class LocalModelCatalogPolicyTest {
         listOf(
             baseline.copy(contextTokens = 4096), baseline.copy(batchTokens = 256),
             baseline.copy(microBatchTokens = 64), baseline.copy(loadMode = LocalModelLoadMode.NONE), baseline.copy(loadMode = LocalModelLoadMode.MMAP_MLOCK),
-            baseline.copy(cacheTypeK = "q8_0"), baseline.copy(cacheTypeV = "q4_0"),
+            baseline.copy(cacheTypeK = "q4_0"), baseline.copy(cacheTypeV = "q4_0"),
             baseline.copy(flashAttention = "off"), baseline.copy(gpuLayers = 1),
         ).forEach { assertNotEquals(baseline.initializationFingerprint(), it.initializationFingerprint()) }
         listOf(
@@ -86,7 +86,8 @@ class LocalModelCatalogPolicyTest {
             baseline.copy(promptThreads = 8), baseline.copy(idleUnloadMinutes = 0),
         ).forEach { assertEquals(baseline.initializationFingerprint(), it.initializationFingerprint()) }
         assertEquals(64, baseline.initializationFingerprint().length)
-        assertEquals(baseline.initializationFingerprint(), baseline.copy(cacheTypeK = "invalid").initializationFingerprint())
+        assertEquals(baseline.copy(cacheTypeK = "f16").initializationFingerprint(),
+            baseline.copy(cacheTypeK = "invalid").initializationFingerprint())
     }
 
     @Test

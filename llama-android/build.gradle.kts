@@ -62,6 +62,44 @@ abstract class PrepareLlamaBindingSources : DefaultTask() {
         val patched = cleanedError.prependIndent("                ")
         check(source.contains(original)) { "Upstream Error cleanup no longer matches the resource-release patch" }
         source = source.replace(original, patched)
+
+        // Native inference runs on the binding's private llamaDispatcher thread. Lower only
+        // that thread while native calls execute, then restore its previous priority.
+        val importAnchor = "import android.content.Context\nimport android.util.Log"
+        check(source.contains(importAnchor)) { "Upstream InferenceEngineImpl imports changed" }
+        source = source.replace(
+            importAnchor,
+            "import android.content.Context\nimport android.os.Process\nimport android.util.Log",
+        )
+        val helperAnchor = "    private var _readyForSystemPrompt = false\n"
+        val helper = """
+    private inline fun <T> withInferenceThreadPriority(block: () -> T): T {
+        val previous = Process.getThreadPriority(Process.myTid())
+        Process.setThreadPriority(4)
+        return try {
+            block()
+        } finally {
+            Process.setThreadPriority(previous)
+        }
+    }
+
+""".trimIndent().prependIndent("    ") + "\n"
+        check(source.contains(helperAnchor)) { "Upstream InferenceEngineImpl state field changed" }
+        source = source.replaceFirst(helperAnchor, helper + helperAnchor)
+        val replacements = listOf(
+            "load(pathToModel).let {" to "withInferenceThreadPriority { load(pathToModel) }.let {",
+            "prepare().let {" to "withInferenceThreadPriority { prepare() }.let {",
+            "processSystemPrompt(prompt).let {" to "withInferenceThreadPriority { processSystemPrompt(prompt) }.let {",
+            "processUserPrompt(message, predictLength).let {" to
+                "withInferenceThreadPriority { processUserPrompt(message, predictLength) }.let {",
+            "generateNextToken()?.let {" to "withInferenceThreadPriority { generateNextToken() }?.let {",
+            "benchModel(pp, tg, pl, nr).also {" to
+                "withInferenceThreadPriority { benchModel(pp, tg, pl, nr) }.also {",
+        )
+        replacements.forEach { (from, to) ->
+            check(source.contains(from)) { "Upstream inference call changed: $from" }
+            source = source.replace(from, to)
+        }
         binding.writeText(source)
     }
 }

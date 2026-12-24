@@ -95,7 +95,7 @@ class ManagedLocalModelRequestPolicyTest {
             assertEquals(changed.toString(), cacheKey(baseline), cacheKey(baseline.copy(runtimeLocalModelConfig = changed)))
         }
         assertNotEquals(cacheKey(baseline),
-            cacheKey(baseline.copy(runtimeLocalModelConfig = config.copy(cacheTypeK = "q8_0"))))
+            cacheKey(baseline.copy(runtimeLocalModelConfig = config.copy(cacheTypeK = "q4_0"))))
     }
 
     @Test

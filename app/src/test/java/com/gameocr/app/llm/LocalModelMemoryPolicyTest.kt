@@ -33,12 +33,12 @@ class LocalModelMemoryPolicyTest {
     fun conventionalGqa_estimatesActualSlotsAndQuantizedBlockSizesNotNineSequences() {
         data class Case(val config: LocalModelConfig, val kv: Long)
         listOf(
-            Case(LocalModelConfig(), 48L * MIB),
-            Case(LocalModelConfig(cacheTypeK = "q8_0", cacheTypeV = "q8_0"), 51L * MIB / 2),
-            Case(LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "q4_0"), 27L * MIB / 2),
-            Case(LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "q8_0", flashAttention = "off"), 123L * MIB / 4),
-            Case(LocalModelConfig(contextTokens = 513), 18L * MIB),
-            Case(LocalModelConfig(contextTokens = 4096), 96L * MIB),
+            Case(LocalModelConfig(), 51L * MIB / 4),
+            Case(LocalModelConfig(cacheTypeK = "f16", cacheTypeV = "f16"), 24L * MIB),
+            Case(LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "q4_0"), 27L * MIB / 4),
+            Case(LocalModelConfig(cacheTypeK = "q4_0", cacheTypeV = "q8_0", flashAttention = "off"), 123L * MIB / 8),
+            Case(LocalModelConfig(contextTokens = 513), 10_027_008L),
+            Case(LocalModelConfig(contextTokens = 4096), 51L * MIB),
         ).forEach { case ->
             val estimate = LocalModelMemoryPolicy.estimate(entry(), case.config)
             assertEquals(case.kv, estimate.kvBytes)
@@ -57,7 +57,9 @@ class LocalModelMemoryPolicyTest {
             keyLength = listOf(128, 64), valueLength = listOf(64, 128))
         data class Case(val flash: String, val expectedKv: Long)
         listOf(Case("on", 4718592), Case("off", 6291456)).forEach { case ->
-            val estimate = LocalModelMemoryPolicy.estimate(entry(metadata), LocalModelConfig(flashAttention = case.flash))
+            val estimate = LocalModelMemoryPolicy.estimate(entry(metadata),
+                LocalModelConfig(contextTokens = 2048, flashAttention = case.flash,
+                    cacheTypeK = "f16", cacheTypeV = "f16"))
             assertEquals(case.expectedKv, estimate.kvBytes)
             assertTrue(estimate.metadataBased)
         }

@@ -9,10 +9,10 @@ class LocalModelInitializationPolicyTest {
     fun environment_normalizesEveryAllocationOptionAndDoesNotOverrideThreadPolicy() {
         data class Case(val config: LocalModelConfig, val expected: Map<String, String>)
         val defaults = mapOf(
-            "GAMEOCR_CONTEXT_TOKENS" to "2048", "GAMEOCR_BATCH_TOKENS" to "512",
+            "GAMEOCR_CONTEXT_TOKENS" to "1024", "GAMEOCR_BATCH_TOKENS" to "512",
             "GAMEOCR_MICRO_BATCH_TOKENS" to "512", "GAMEOCR_LOAD_MODE" to "auto",
-            "GAMEOCR_CACHE_TYPE_K" to "f16",
-            "GAMEOCR_CACHE_TYPE_V" to "f16", "GAMEOCR_FLASH_ATTENTION" to "auto",
+            "GAMEOCR_CACHE_TYPE_K" to "q8_0",
+            "GAMEOCR_CACHE_TYPE_V" to "q8_0", "GAMEOCR_FLASH_ATTENTION" to "auto",
             "GAMEOCR_GPU_LAYERS" to "0",
         )
         listOf(
@@ -22,7 +22,8 @@ class LocalModelInitializationPolicyTest {
                 flashAttention = "off", gpuLayers = -9), defaults + mapOf(
                 "GAMEOCR_CONTEXT_TOKENS" to "512", "GAMEOCR_MICRO_BATCH_TOKENS" to "32",
                 "GAMEOCR_LOAD_MODE" to "mlock",
-                "GAMEOCR_CACHE_TYPE_K" to "q8_0", "GAMEOCR_FLASH_ATTENTION" to "off",
+                "GAMEOCR_CACHE_TYPE_K" to "q8_0", "GAMEOCR_CACHE_TYPE_V" to "f16",
+                "GAMEOCR_FLASH_ATTENTION" to "off",
                 "GAMEOCR_GPU_LAYERS" to "-1",
             )),
             Case(LocalModelConfig(loadMode = "unknown"), defaults),

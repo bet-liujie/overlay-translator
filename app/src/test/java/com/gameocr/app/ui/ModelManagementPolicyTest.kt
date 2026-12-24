@@ -170,7 +170,10 @@ class ModelManagementPolicyTest {
             assertNotNull(cache, base.copy(cacheTypeK = cache, cacheTypeV = cache).parse())
         }
         ModelConfigDraft.FLASH_ATTENTION_OPTIONS.forEach { mode ->
-            assertNotNull(mode, base.copy(flashAttention = mode).parse())
+            assertNotNull(mode, base.copy(
+                flashAttention = mode,
+                cacheTypeV = if (mode == "off") "f16" else base.cacheTypeV,
+            ).parse())
         }
         ModelConfigDraft.FLASH_ATTENTION_OPTIONS.forEach { mode ->
             ModelConfigDraft.CACHE_TYPES.forEach { cache ->

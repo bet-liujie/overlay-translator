@@ -21,7 +21,12 @@ import com.gameocr.app.util.ReusableDirectBufferPool
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -424,12 +429,17 @@ class PaddleOcrEngine @Inject constructor(
     )
 
     private val initLock = Mutex()
+    private val sessionStateLock = Any()
+    private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var env: OrtEnvironment? = null
-    private var detSession: OrtSession? = null
-    private var recSession: OrtSession? = null
+    @Volatile private var detSession: OrtSession? = null
+    @Volatile private var recSession: OrtSession? = null
     private var keys: List<String> = emptyList()
     /** 当前已加载的模型版本。版本切换时 invalidate session 强制重新加载。 */
     private var loadedVersion: PaddleModelVersion? = null
+    private var activeSessionUses = 0
+    @Volatile private var lastUseAt = 0L
+    private var idleUnloadJob: Job? = null
     private val runCounter = AtomicLong(0L)
     private val detectCallCounter = AtomicLong(0L)
     private val detInputBufferPool = ReusableDirectBufferPool(
@@ -470,16 +480,18 @@ class PaddleOcrEngine @Inject constructor(
                 MangaBubbleSegmentationDebugEngine.isInstalled(context),
         )
         val detection = settings.paddleDetectionThresholds(settings.paddleModelVersion)
-        return withContext(Dispatchers.Default) {
-            runFull(
-                bitmap = bitmap,
-                binThresh = detection.binThresh,
-                scoreThresh = detection.boxThresh,
-                unclipRatio = detection.unclipRatio,
-                profile = settings.paddleDetectionProfile,
-                maskFrameDecision = maskFrameDecision,
-                regroupDetectedBubbles = settings.mergeAdjacentBlocks,
-            )
+        return withActiveSessionUseSuspend {
+            withContext(Dispatchers.Default) {
+                runFull(
+                    bitmap = bitmap,
+                    binThresh = detection.binThresh,
+                    scoreThresh = detection.boxThresh,
+                    unclipRatio = detection.unclipRatio,
+                    profile = settings.paddleDetectionProfile,
+                    maskFrameDecision = maskFrameDecision,
+                    regroupDetectedBubbles = settings.mergeAdjacentBlocks,
+                )
+            }
         }
     }
 
@@ -502,8 +514,9 @@ class PaddleOcrEngine @Inject constructor(
             .take(OcrHalfTurnPolicy.MAX_LINES).toList()
         if (candidates.size < 2) return null
         ensureReady(version)
-        return withContext(Dispatchers.Default) {
-            initLock.withLock {
+        return withActiveSessionUseSuspend {
+            withContext(Dispatchers.Default) {
+                initLock.withLock {
                 if (loadedVersion != version) return@withLock null
                 val session = recSession ?: return@withLock null
                 val e = env ?: return@withLock null
@@ -535,6 +548,7 @@ class PaddleOcrEngine @Inject constructor(
                         result?.rawAngle?.toString() ?: "unknown", result?.confidence ?: 0f,
                         pairs.size, SystemClock.elapsedRealtime() - started)
                 }
+                }
             }
         }
     }
@@ -557,6 +571,7 @@ class PaddleOcrEngine @Inject constructor(
         )
         if (readiness.invalidateLoadedSessions) {
             Timber.i("PaddleOCR switching model version from %s to %s", loadedVersion?.name ?: "null", version.name)
+            synchronized(sessionStateLock) { idleUnloadJob?.cancel(); idleUnloadJob = null }
             runCatching { detSession?.close() }
             runCatching { recSession?.close() }
             detSession = null
@@ -564,6 +579,7 @@ class PaddleOcrEngine @Inject constructor(
             loadedVersion = null
         }
         if (readiness.reuseLoadedSessions) {
+            touchSessionIdle()
             Timber.i("PaddleOCR ensureReady reuse version=%s keys=%d", version.name, keys.size)
             return@withLock
         }
@@ -607,6 +623,7 @@ class PaddleOcrEngine @Inject constructor(
                 .filter { it.isNotEmpty() }
         }
         loadedVersion = version
+        touchSessionIdle()
         Timber.i(
             "PaddleOCR ready version=%s elapsed=%dms det=%dKB rec=%dKB keys=%d " +
                 "availableProcessors=%d ortThreads=%d firstKey='%s' lastKey='%s'",
@@ -1053,6 +1070,32 @@ class PaddleOcrEngine @Inject constructor(
         retainSupport: Boolean = false,
         splitTextColumns: Boolean = false,
     ): List<DBPostprocessor.Quad> {
+        touchSessionIdle()
+        return withActiveSessionUse {
+            detectQuadsInternal(
+                bitmap, binThresh, scoreThresh, unclipRatio, profile, runId, passLabel,
+                probabilityMapObserver, maxSideOverride, retainSupport, splitTextColumns,
+            )
+        }
+    }
+
+    private fun detectQuadsInternal(
+        bitmap: Bitmap,
+        binThresh: Float = DET_PROB_THRESH,
+        scoreThresh: Float = DET_BOX_SCORE_THRESH,
+        unclipRatio: Float = DET_UNCLIP_RATIO,
+        profile: PaddleDetectionProfile = PaddleDetectionProfile.FAST,
+        runId: Long? = null,
+        passLabel: String = "full",
+        probabilityMapObserver: ((
+            probabilityMap: Array<FloatArray>,
+            scaleX: Float,
+            scaleY: Float,
+        ) -> Unit)? = null,
+        maxSideOverride: Int? = null,
+        retainSupport: Boolean = false,
+        splitTextColumns: Boolean = false,
+    ): List<DBPostprocessor.Quad> {
         val trace = runId?.let { "run#$it " }.orEmpty()
         val detectCallId = detectCallCounter.incrementAndGet()
         val session = detSession ?: run {
@@ -1469,6 +1512,17 @@ class PaddleOcrEngine @Inject constructor(
         quads: List<DBPostprocessor.Quad>,
         memberIndices: Collection<Int>,
     ): List<PaddleMangaLineRecognition> {
+        touchSessionIdle()
+        return withActiveSessionUse {
+            recognizeMangaMembersInternal(src, quads, memberIndices)
+        }
+    }
+
+    private fun recognizeMangaMembersInternal(
+        src: Bitmap,
+        quads: List<DBPostprocessor.Quad>,
+        memberIndices: Collection<Int>,
+    ): List<PaddleMangaLineRecognition> {
         val runId = runCounter.incrementAndGet()
         val modelVersion = loadedVersion?.name ?: "?"
         val distinctIndices = memberIndices.distinct()
@@ -1813,7 +1867,75 @@ class PaddleOcrEngine @Inject constructor(
         return output
     }
 
+    /**
+     * Resets the 5-minute idle timer. Must be called while the sessions are loaded or being
+     * loaded; the idle job only closes them after both sessions are present and unused.
+     */
+    private fun touchSessionIdle() {
+        synchronized(sessionStateLock) {
+            lastUseAt = SystemClock.elapsedRealtime()
+            scheduleIdleUnloadLocked()
+        }
+    }
+
+    private fun scheduleIdleUnloadLocked() {
+        idleUnloadJob?.cancel()
+        idleUnloadJob = null
+        if (detSession == null && recSession == null) return
+        idleUnloadJob = idleScope.launch {
+            delay(IDLE_UNLOAD_MS)
+            unloadIdleSessions()
+        }
+    }
+
+    private suspend fun unloadIdleSessions() = initLock.withLock {
+        var closeSessions = false
+        synchronized(sessionStateLock) {
+            val elapsed = SystemClock.elapsedRealtime() - lastUseAt
+            if (activeSessionUses > 0 || elapsed < IDLE_UNLOAD_MS) {
+                idleUnloadJob = null
+                scheduleIdleUnloadLocked()
+            } else {
+                closeSessions = true
+            }
+        }
+        if (!closeSessions) return@withLock
+        val elapsed = SystemClock.elapsedRealtime() - lastUseAt
+        runCatching { detSession?.close() }
+        runCatching { recSession?.close() }
+        detSession = null
+        recSession = null
+        loadedVersion = null
+        synchronized(sessionStateLock) { idleUnloadJob = null }
+        Timber.i("PaddleOCR idle unload after %dms; sessions will lazily reload", elapsed)
+    }
+
+    private inline fun <T> withActiveSessionUse(block: () -> T): T {
+        synchronized(sessionStateLock) { activeSessionUses++ }
+        try {
+            return block()
+        } finally {
+            synchronized(sessionStateLock) { activeSessionUses-- }
+            touchSessionIdle()
+        }
+    }
+
+    private suspend fun <T> withActiveSessionUseSuspend(block: suspend () -> T): T {
+        synchronized(sessionStateLock) { activeSessionUses++ }
+        try {
+            return block()
+        } finally {
+            synchronized(sessionStateLock) { activeSessionUses-- }
+            touchSessionIdle()
+        }
+    }
+
     override fun close() {
+        synchronized(sessionStateLock) {
+            idleUnloadJob?.cancel()
+            idleUnloadJob = null
+            activeSessionUses = 0
+        }
         runCatching { detSession?.close() }
         runCatching { recSession?.close() }
         runCatching { env?.close() }
@@ -1825,6 +1947,7 @@ class PaddleOcrEngine @Inject constructor(
     }
 
     companion object {
+        private const val IDLE_UNLOAD_MS = 5 * 60 * 1000L
         private const val DBNET_DETAIL_TAG = "DBNetDetail"
         private const val DET_PROB_THRESH = 0.3f
         private const val MIN_BOX_AREA = 16
