@@ -11,41 +11,9 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.asCoroutineDispatcher
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class SettingsRepositoryBehaviorTest {
-    @Test fun speechHintsAndCredentialsSurviveReopeningWithoutChangingOtherSettings() = runBlocking {
-        val root = Files.createTempDirectory("speech-hints-settings").toFile()
-        val repository = fileBackedRepository(root)
-        assertEquals(AsrHintSettings(), repository.get().asrHints)
-        val hints = AsrHintSettings("medical course", "Winterfell\nStark", true, AsrHintMode.KEYWORDS,
-            mapOf(AsrCloudModel.PARAFORMER.modelId to "vocab-id"))
-        repository.update { it.copy(asrHints = hints, asrCloudProvider = AsrCloudProvider.OPENAI_COMPATIBLE,
-            asrCloudConnections = it.asrCloudConnections.copy(openAiApiKey = "asr-key",
-                openAiBaseUrl = "https://speech.example/v1", openAiModel = "test-model"), apiTimeoutSeconds = 43) }
-        val restored = fileBackedRepository(root).get()
-        assertEquals(hints, restored.asrHints)
-        assertEquals(AsrCloudProvider.OPENAI_COMPATIBLE, restored.asrCloudProvider)
-        assertEquals("asr-key", restored.asrCloudConnections.openAiApiKey)
-        assertEquals(43, restored.apiTimeoutSeconds)
-    }
-
-    @Test fun speechSegmentationDefaultsAndIndependentProfilesSurviveReopening() = runBlocking {
-        val root = Files.createTempDirectory("speech-segmentation-settings").toFile()
-        val repository = fileBackedRepository(root)
-        assertEquals(AsrSegmentationSettings(), repository.get().asrSegmentation)
-        val profiles = AsrSegmentationSettings(
-            onDevice = AsrSegmentDurations(450, 9000), zipformer = AsrSegmentDurations(800, 12000),
-            http = AsrSegmentDurations(250, 3000), realtime = AsrSegmentDurations(500, 7000))
-        repository.update { it.copy(asrSegmentation = profiles, apiTimeoutSeconds = 43) }
-        val restored = fileBackedRepository(root).get()
-        assertEquals(profiles, restored.asrSegmentation)
-        assertEquals(43, restored.apiTimeoutSeconds)
-        repository.update { it.copy(asrSegmentation = profiles.copy(http = AsrSegmentDurations(-1, Int.MAX_VALUE))) }
-        assertEquals(profiles.copy(http = AsrSegmentDurations(200, 15000)), fileBackedRepository(root).get().asrSegmentation)
-    }
-
     @Test fun ocrNoTextHintDefaultsVisibleAndPreferenceSurvivesReopening() = runBlocking {
         val root = Files.createTempDirectory("ocr-no-text-hint-settings-test").toFile()
         val repository = fileBackedRepository(root)
@@ -59,44 +27,6 @@ class SettingsRepositoryBehaviorTest {
         }
     }
 
-    @Test fun manualCredentialsCommitTogetherAndSurviveReopeningWithoutWaitingForDebounce() = runBlocking {
-        val root = Files.createTempDirectory("manual-credentials-save-test").toFile()
-        val repository = fileBackedRepository(root)
-        repository.update { it.copy(tencentSecretId = "old-id") }
-        val initial = repository.get()
-        val draft = AsrCredentialDraft.from(initial).copy(connections = initial.asrCloudConnections.copy(
-            tencentAppId = "123456",
-            volcApiKey = "volc-key", openAiApiKey = "openai-key"), dashScopeApiKey = "aliyun-key")
-        assertEquals("old-id", fileBackedRepository(root).get().tencentSecretId)
-        repository.update { draft.applyTo(it, normalize = true).copy(apiKey = "translation-key",
-            tencentSecretId = "ocr-id", tencentSecretKey = "ocr-key", ttsHttpBearerToken = "tts-key") }
-        val restored = fileBackedRepository(root).get()
-        assertEquals("123456", restored.asrCloudConnections.tencentAppId)
-        assertEquals("translation-key", restored.apiKey)
-        assertEquals("ocr-id", restored.tencentSecretId)
-        assertEquals("ocr-key", restored.tencentSecretKey)
-        assertEquals("tts-key", restored.ttsHttpBearerToken)
-        assertEquals("aliyun-key", restored.asrDashScopeApiKey)
-        val discarded = draft.copy(dashScopeApiKey = "not-saved")
-        assertNotEquals(discarded.dashScopeApiKey, fileBackedRepository(root).get().asrDashScopeApiKey)
-    }
-    @Test fun cloudSpeechConnectionsSurviveReopeningAndStayIndependent_tableDriven() = runBlocking {
-        val root = Files.createTempDirectory("asr-connections-settings-test").toFile()
-        val repository = fileBackedRepository(root)
-        val connections = AsrCloudConnections(tencentAppId = "123456", volcApiKey = "volc-key", openAiApiKey = "openai-key",
-            openAiBaseUrl = "https://asr.example/v1", openAiModel = "asr-model",
-            tencentModel = TencentAsrModel.SPEAKER, volcResource = VolcAsrResource.V2_CONCURRENT)
-        AsrCloudProvider.entries.forEach { provider ->
-            OpenAiAsrTransport.entries.forEach { transport ->
-                val selected = connections.copy(openAiTransport = transport)
-                repository.update { it.copy(asrCloudProvider = provider, asrCloudConnections = selected) }
-                repository.update { it.copy(apiTimeoutSeconds = 43) }
-                val restored = fileBackedRepository(root).get()
-                assertEquals(provider, restored.asrCloudProvider)
-                assertEquals(selected, restored.asrCloudConnections)
-            }
-        }
-    }
     @Test fun quickPanelPreferenceSurvivesReopeningAndUnrelatedSaves_tableDriven() = runBlocking {
         val root = Files.createTempDirectory("quick-panel-settings-test").toFile()
         val repository = fileBackedRepository(root)
@@ -108,38 +38,6 @@ class SettingsRepositoryBehaviorTest {
             assertEquals(enabled, restored.quickPanelEnabled)
             assertEquals(43, restored.apiTimeoutSeconds)
             assertEquals(FloatingMenu.DEFAULT_ORDER, restored.floatingMenuItemOrder)
-        }
-    }
-
-    @Test fun speechRecognitionSettingsSurviveReopeningAndUnrelatedSaves_tableDriven() = runBlocking {
-        val root = Files.createTempDirectory("asr-settings-test").toFile()
-        val repository = fileBackedRepository(root)
-        val defaults = repository.get()
-        assertEquals(AsrEngineKind.SENSE_VOICE, defaults.asrEngine)
-        assertEquals(AsrWhisperVariant.TINY, defaults.asrWhisperVariant)
-        assertEquals(AsrLanguage.AUTO, defaults.asrLanguage)
-        assertEquals(10, defaults.asrMaxDisplayedRecords)
-        assertEquals("", defaults.asrDashScopeApiKey)
-        data class Case(val saved: Settings, val expectedRecords: Int)
-        listOf(
-            Case(Settings(asrEngine = AsrEngineKind.WHISPER, asrWhisperVariant = AsrWhisperVariant.BASE, asrLanguage = AsrLanguage.JA, asrMaxDisplayedRecords = 3), 3),
-            Case(Settings(asrEngine = AsrEngineKind.ZIPFORMER, asrLanguage = AsrLanguage.AUTO, asrMaxDisplayedRecords = 50), 50),
-            Case(Settings(asrEngine = AsrEngineKind.SENSE_VOICE, asrLanguage = AsrLanguage.YUE, asrMaxDisplayedRecords = 0), 3),
-            Case(Settings(asrEngine = AsrEngineKind.PARAFORMER_CLOUD, asrDashScopeApiKey = "sk-cloud", asrMaxDisplayedRecords = 999), 50),
-        ).forEach { case ->
-            repository.update {
-                it.copy(asrEngine = case.saved.asrEngine, asrWhisperVariant = case.saved.asrWhisperVariant,
-                    asrLanguage = case.saved.asrLanguage, asrMaxDisplayedRecords = case.saved.asrMaxDisplayedRecords,
-                    asrDashScopeApiKey = case.saved.asrDashScopeApiKey, floatingButtonSkill = FloatingSkill.SPEECH)
-            }
-            repository.update { it.copy(apiTimeoutSeconds = 41) }
-            val restored = fileBackedRepository(root).get()
-            assertEquals(case.saved.asrEngine, restored.asrEngine)
-            assertEquals(case.saved.asrWhisperVariant, restored.asrWhisperVariant)
-            assertEquals(case.saved.asrLanguage, restored.asrLanguage)
-            assertEquals(case.expectedRecords, restored.asrMaxDisplayedRecords)
-            assertEquals(case.saved.asrDashScopeApiKey, restored.asrDashScopeApiKey)
-            assertEquals(FloatingSkill.SPEECH, restored.floatingButtonSkill)
         }
     }
 

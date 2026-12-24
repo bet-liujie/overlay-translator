@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gameocr.app.R
-import com.gameocr.app.asr.OpenAiAsrProtocol
 import com.gameocr.app.capture.CaptureRegionBorderStyle
 import com.gameocr.app.capture.normalizedCaptureRegionBorderWidthDp
 import com.gameocr.app.data.FloatingMenu
@@ -104,7 +103,6 @@ class SettingsViewModel @Inject constructor(
     private val llmInstaller: LlmModelInstaller,
     private val localModelCatalog: com.gameocr.app.llm.LocalModelCatalog,
     private val modelReadinessChecker: ModelReadinessChecker,
-    private val asrModelInstaller: com.gameocr.app.asr.AsrModelInstaller,
     private val overlayFontManager: OverlayFontManager,
     private val glossaryRepository: TranslationGlossaryRepository,
     private val modelDownloadManager: ModelDownloadManager,
@@ -493,10 +491,9 @@ class SettingsViewModel @Inject constructor(
         overlayFonts: List<OverlayFontEntry>,
         activeTranslationPresetId: String,
         localModelId: String? = null,
-        asrCredentialDraft: com.gameocr.app.data.AsrCredentialDraft? = null,
     ) {
         repo.update {
-            (asrCredentialDraft?.applyTo(it, normalize = true) ?: it).copy(
+            it.copy(
                 baseUrl = baseUrl.trim(),
                 apiKey = apiKey.trim(),
                 model = model.trim(),
@@ -727,82 +724,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     internal fun saveQuickPanelEnabled(enabled: Boolean) = quickPanelSettingsSaver.save(enabled)
-
-    // —— Speech recognition ——
-
-    /** Speech settings save immediately, like other floating-ball options; only these fields change. */
-    internal suspend fun saveAsrSettings(transform: (Settings) -> Settings) {
-        withContext(Dispatchers.IO) {
-            repo.update { current ->
-                transform(current).let { next ->
-                    current.copy(
-                        asrEngine = next.asrEngine,
-                        asrWhisperVariant = next.asrWhisperVariant,
-                        asrCloudModel = next.asrCloudModel,
-                        asrCloudProvider = next.asrCloudProvider,
-                        asrCloudConnections = current.asrCloudConnections.copy(
-                            tencentModel = next.asrCloudConnections.tencentModel,
-                            volcResource = next.asrCloudConnections.volcResource,
-                            openAiTransport = next.asrCloudConnections.openAiTransport,
-                        ),
-                        asrLanguage = next.asrLanguage,
-                        asrSegmentation = next.asrSegmentation.normalized(),
-                        asrHints = current.asrHints.copy(useGlossary = next.asrHints.useGlossary,
-                            openAiMode = next.asrHints.openAiMode),
-                        asrMaxDisplayedRecords = next.asrMaxDisplayedRecords,
-                    )
-                }
-            }
-        }
-    }
-
-    internal fun asrModelReady(model: com.gameocr.app.asr.AsrModelId): Boolean =
-        modelReadinessChecker.asr(model).ready
-
-    /** Copies the picked files through the manifest check; the running session releases the model first. */
-    internal suspend fun importAsrModel(
-        model: com.gameocr.app.asr.AsrModelId,
-        uris: List<android.net.Uri>,
-    ): com.gameocr.app.asr.AsrImportResult {
-        val resolver = appContext.contentResolver
-        val sources = withContext(Dispatchers.IO) {
-            uris.map { uri ->
-                var name = uri.lastPathSegment.orEmpty()
-                var size: Long? = null
-                resolver.query(
-                    uri,
-                    arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
-                    null, null, null,
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        cursor.getString(0)?.let { name = it }
-                        if (!cursor.isNull(1)) size = cursor.getLong(1)
-                    }
-                }
-                com.gameocr.app.asr.AsrImportSource(name, size) {
-                    resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(name)
-                }
-            }
-        }
-        return asrModelInstaller.import(model, sources)
-    }
-
-    internal suspend fun deleteAsrModel(model: com.gameocr.app.asr.AsrModelId) {
-        asrModelInstaller.delete(model)
-    }
-
-    internal suspend fun downloadAsrModel(
-        model: com.gameocr.app.asr.AsrModelId,
-        onEnqueued: (java.util.UUID) -> Unit,
-        onWorkInfo: (androidx.work.WorkInfo) -> Unit = {},
-    ) {
-        modelDownloadManager.enqueueAndAwait(
-            listOf(ModelDownloadSpec.asr(model)),
-            onProgress = {},
-            onEnqueued = onEnqueued,
-            onWorkInfo = onWorkInfo,
-        )
-    }
 
     suspend fun saveGlobalGestureEnabled(enabled: Boolean) {
         repo.update { it.copy(gestureGlobalEnabled = enabled) }
@@ -1193,28 +1114,6 @@ class SettingsViewModel @Inject constructor(
         uris: List<android.net.Uri>,
         defaultKind: LlmModelKind,
     ): Int = llmInstaller.importFromLocal(uris, defaultKind)
-
-    /** List models using the current speech form draft, without saving or probing chat. */
-    suspend fun fetchAsrModels(settings: Settings): TestResult {
-        val connection = settings.asrCloudConnections
-        if (connection.openAiApiKey.isBlank()) {
-            return TestResult(false, appContext.getString(R.string.err_openai_no_api_key))
-        }
-        val url = OpenAiAsrProtocol.modelsEndpoint(connection.openAiBaseUrl, connection.openAiTransport)
-            ?: return TestResult(false, IllegalArgumentException::class.java.simpleName)
-        return try {
-            val models = modelListClient.fetch(url, connection.openAiApiKey, settings.apiTimeoutSeconds)
-            TestResult(
-                true,
-                appContext.getString(R.string.settings_test_ok_openai_models_format, models.size),
-                models = models,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            TestResult(false, if (error is OpenAiModelListHttpException) "HTTP ${error.status}" else error.javaClass.simpleName)
-        }
-    }
 
     /**
      * 测试当前 UI 上未保存的翻译引擎配置是否可用。基于已存档的 Settings，把用户在设置页

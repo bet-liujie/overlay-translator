@@ -13,8 +13,7 @@ class FloatingMenuOrderTest {
     fun allOrder_containsEveryKnownMenuItemOnce() {
         val all = FloatingMenu.ALL_ORDER
 
-        // The speech slot is runtime-only (inserted while speech recognition is enabled), never saved.
-        assertEquals(MenuItemId.entries.toSet() - MenuItemId.SPEECH_SKILL, all.toSet())
+        assertEquals(MenuItemId.entries.toSet(), all.toSet())
         assertEquals(all.toSet().size, all.size)
     }
 
@@ -57,7 +56,7 @@ class FloatingMenuOrderTest {
             normalized.indexOf(MenuItemId.FULL_SCREEN_SKILL) + 1,
             normalized.indexOf(MenuItemId.INPUT_TRANSLATE_SKILL),
         )
-        assertEquals(MenuItemId.entries.toSet() - MenuItemId.SPEECH_SKILL, normalized.toSet())
+        assertEquals(MenuItemId.entries.toSet(), normalized.toSet())
     }
 
     @Test
@@ -231,8 +230,7 @@ class FloatingMenuOrderTest {
             .filterNot {
                 it == MenuItemId.LOOP ||
                     it == MenuItemId.FULL_SCREEN_SKILL ||
-                    it == MenuItemId.INPUT_TRANSLATE_SKILL || it == MenuItemId.GESTURE_SKILL ||
-                    it == MenuItemId.SPEECH_SKILL
+                    it == MenuItemId.INPUT_TRANSLATE_SKILL || it == MenuItemId.GESTURE_SKILL
             }
             .forEach { id ->
                 FloatingSkill.entries.forEach { current ->
@@ -250,16 +248,12 @@ class FloatingMenuOrderTest {
             onSwitchToWordSelect = { selected += FloatingSkill.WORD_SELECT },
             onSwitchToInputTranslate = { selected += FloatingSkill.INPUT_TRANSLATE },
             onSwitchToGesture = { selected += FloatingSkill.GESTURE },
-            onSwitchToSpeech = { selected += FloatingSkill.SPEECH },
             onRegion = {}, onLanguagePair = {}, onOpenMain = {}, onOpenSettings = {}, onPresetSwitch = {},
         )
         val savedSlots = listOf(MenuItemId.LOOP, MenuItemId.FULL_SCREEN_SKILL, MenuItemId.INPUT_TRANSLATE_SKILL, MenuItemId.GESTURE_SKILL)
-        // The four saved slots reach every other non-speech ball; with the runtime speech slot,
-        // which is always added, every other ball including speech is reachable.
         data class Case(val slots: List<MenuItemId>, val reachable: Set<FloatingSkill>)
         listOf(
-            Case(savedSlots, FloatingSkill.entries.toSet() - FloatingSkill.SPEECH),
-            Case(MenuItemRegistry.withSpeechSlot(savedSlots), FloatingSkill.entries.toSet()),
+            Case(savedSlots, FloatingSkill.entries.toSet()),
         ).forEach { case ->
             FloatingSkill.entries.filter { it in case.reachable }.forEach { current ->
                 selected.clear()

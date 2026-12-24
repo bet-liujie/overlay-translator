@@ -1,6 +1,5 @@
 package com.gameocr.app.translate
 
-import com.gameocr.app.asr.OpenAiAsrProtocol
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -59,11 +58,5 @@ class OpenAiModelListPolicyTest {
             .queryParameter("sub_type"))
     }
 
-    @Test fun speechModelLists_neverUseTheChatFilter() {
-        listOf("cn", "com").forEach { site ->
-            val url = OpenAiAsrProtocol.modelsEndpoint("https://api.siliconflow.$site/v1")!!
-            assertEquals("https://api.siliconflow.$site/v1/models", url.toString())
-            assertNull(url.query)
-        }
-    }
+
 }

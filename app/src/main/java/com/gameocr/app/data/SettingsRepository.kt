@@ -246,17 +246,6 @@ class SettingsRepository internal constructor(
         val ActiveTranslationPresetId = stringPreferencesKey("active_translation_preset_id")
         // 主球当前技能（FULL_SCREEN / WORD_SELECT）
         val FloatingSkillKey = stringPreferencesKey("floating_button_skill")
-        val AsrEngine = stringPreferencesKey("asr_engine")
-        val AsrWhisperVariant = stringPreferencesKey("asr_whisper_variant")
-        val AsrCloudModel = stringPreferencesKey("asr_cloud_model")
-        val AsrCloudProvider = stringPreferencesKey("asr_cloud_provider")
-        val AsrCloudConnections = stringPreferencesKey("asr_cloud_connections")
-        val AsrEmptyConnectionDefaultsMigrated = booleanPreferencesKey("asr_empty_connection_defaults_migrated")
-        val AsrLanguage = stringPreferencesKey("asr_language")
-        val AsrSegmentation = stringPreferencesKey("asr_segmentation")
-        val AsrHints = stringPreferencesKey("asr_hints")
-        val AsrMaxDisplayedRecords = intPreferencesKey("asr_max_displayed_records")
-        val AsrDashScopeApiKey = stringPreferencesKey("asr_dashscope_api_key")
         val GestureBindingsKey = stringPreferencesKey("gesture_bindings")
         val GestureGlobalEnabled = booleanPreferencesKey("gesture_global_enabled")
         val GestureEdgeEnabled = booleanPreferencesKey("gesture_edge_enabled")
@@ -311,7 +300,7 @@ class SettingsRepository internal constructor(
         Keys.NiuTransApiKey, Keys.NiuTransAppId, Keys.YoudaoAppKey, Keys.YoudaoAppSecret,
         Keys.PaddleAiStudioToken, Keys.VolcAccessKeyId, Keys.VolcSecretAccessKey,
         Keys.BaiduFanyiAppId, Keys.BaiduFanyiSecretKey, Keys.TtsHttpBearerToken,
-        Keys.TtsVolcengineApiKey, Keys.TtsMiniMaxApiKey, Keys.TtsMimoApiKey, Keys.AsrDashScopeApiKey, Keys.AsrCloudConnections,
+        Keys.TtsVolcengineApiKey, Keys.TtsMiniMaxApiKey, Keys.TtsMimoApiKey,
     )
     private var defaultPromptProvider: () -> String = { context.getString(R.string.default_prompt) }
     private var defaultDictionaryPromptProvider: () -> String = {
@@ -353,8 +342,6 @@ class SettingsRepository internal constructor(
         Keys.TtsMiniMaxApiKey,
         Keys.TtsMimoBaseUrl,
         Keys.TtsMimoApiKey,
-        Keys.AsrDashScopeApiKey,
-        Keys.AsrCloudConnections,
         Keys.CleartextHosts,
         Keys.DictionaryPrompt,
         Keys.LocalLlmMirror,
@@ -1081,17 +1068,6 @@ class SettingsRepository internal constructor(
             )
             prefs[Keys.ActiveTranslationPresetId] = next.activeTranslationPresetId
             prefs[Keys.FloatingSkillKey] = next.floatingButtonSkill.name
-            prefs[Keys.AsrEngine] = next.asrEngine.name
-            prefs[Keys.AsrWhisperVariant] = next.asrWhisperVariant.name
-            prefs[Keys.AsrCloudModel] = next.asrCloudModel.name
-            prefs[Keys.AsrCloudProvider] = next.asrCloudProvider.name
-            prefs.putSecure(Keys.AsrCloudConnections, json.encodeToString(next.asrCloudConnections))
-            prefs[Keys.AsrEmptyConnectionDefaultsMigrated] = true
-            prefs[Keys.AsrLanguage] = next.asrLanguage.name
-            prefs[Keys.AsrSegmentation] = json.encodeToString(next.asrSegmentation.normalized())
-            prefs[Keys.AsrHints] = json.encodeToString(next.asrHints)
-            prefs[Keys.AsrMaxDisplayedRecords] = AsrDisplayPolicy.clampRecords(next.asrMaxDisplayedRecords)
-            prefs.putSecure(Keys.AsrDashScopeApiKey, next.asrDashScopeApiKey)
             prefs[Keys.GestureBindingsKey] = json.encodeToString(
                 GestureBindings.normalize(next.gestureBindings).entries.associate { it.key.name to it.value.name }
             )
@@ -1137,12 +1113,6 @@ class SettingsRepository internal constructor(
 
     private fun Preferences.toSettings(): Settings {
         val default = Settings()
-        val asrConnectionsJson = secureString(Keys.AsrCloudConnections, "")
-        val sharedTencent = SharedTencentCredentials.resolve(
-            secureString(Keys.TencentId, default.tencentSecretId),
-            secureString(Keys.TencentKey, default.tencentSecretKey),
-            asrConnectionsJson,
-        )
         val storedTranslationOutputLayout = runCatching {
             TranslationOutputLayout.valueOf(this[Keys.TranslationOutputLayout] ?: "")
         }.getOrDefault(default.translationOutputLayout)
@@ -1356,8 +1326,8 @@ class SettingsRepository internal constructor(
             baiduOcrApiKey = secureString(Keys.BaiduKey, default.baiduOcrApiKey),
             baiduOcrSecretKey = secureString(Keys.BaiduSecret, default.baiduOcrSecretKey),
             a11yVolumeTrigger = this[Keys.A11yVolume] ?: default.a11yVolumeTrigger,
-            tencentSecretId = sharedTencent.first,
-            tencentSecretKey = sharedTencent.second,
+            tencentSecretId = secureString(Keys.TencentId, default.tencentSecretId),
+            tencentSecretKey = secureString(Keys.TencentKey, default.tencentSecretKey),
             tencentRegion = this[Keys.TencentRegion] ?: default.tencentRegion,
             overlayPlacement = runCatching { OverlayPlacement.valueOf(this[Keys.Placement] ?: "") }
                 .getOrDefault(default.overlayPlacement),
@@ -1507,31 +1477,6 @@ class SettingsRepository internal constructor(
                 ?: default.activeTranslationPresetId,
             floatingButtonSkill = runCatching { FloatingSkill.valueOf(this[Keys.FloatingSkillKey] ?: "") }
                 .getOrDefault(default.floatingButtonSkill),
-            asrEngine = AsrEngineKind.entries.firstOrNull { it.name == this[Keys.AsrEngine] }
-                ?: default.asrEngine,
-            asrWhisperVariant = AsrWhisperVariant.entries.firstOrNull { it.name == this[Keys.AsrWhisperVariant] }
-                ?: default.asrWhisperVariant,
-            asrCloudModel = AsrCloudModel.entries.firstOrNull { it.name == this[Keys.AsrCloudModel] }
-                ?: default.asrCloudModel,
-            asrCloudProvider = if (this[Keys.AsrCloudProvider] == "GLM") AsrCloudProvider.OPENAI_COMPATIBLE
-                else AsrCloudProvider.entries.firstOrNull { it.name == this[Keys.AsrCloudProvider] } ?: default.asrCloudProvider,
-            asrCloudConnections = runCatching {
-                json.decodeFromString<AsrCloudConnections>(asrConnectionsJson)
-            }.getOrDefault(default.asrCloudConnections).let { connection ->
-                if (this[Keys.AsrEmptyConnectionDefaultsMigrated] == true) connection
-                else AsrConnectionDefaultsPolicy.clearUnconfiguredLegacyDefaults(connection)
-            },
-            asrLanguage = AsrLanguage.entries.firstOrNull { it.name == this[Keys.AsrLanguage] }
-                ?: default.asrLanguage,
-            asrSegmentation = runCatching {
-                json.decodeFromString<AsrSegmentationSettings>(this[Keys.AsrSegmentation] ?: "{}").normalized()
-            }.getOrDefault(default.asrSegmentation),
-            asrHints = runCatching { json.decodeFromString<AsrHintSettings>(this[Keys.AsrHints] ?: "{}") }
-                .getOrDefault(default.asrHints),
-            asrMaxDisplayedRecords = AsrDisplayPolicy.clampRecords(
-                this[Keys.AsrMaxDisplayedRecords] ?: default.asrMaxDisplayedRecords,
-            ),
-            asrDashScopeApiKey = secureString(Keys.AsrDashScopeApiKey, default.asrDashScopeApiKey),
             gestureBindings = runCatching {
                 GestureBindings.fromNames(
                     json.decodeFromString<Map<String, String>>(this[Keys.GestureBindingsKey] ?: "{}")

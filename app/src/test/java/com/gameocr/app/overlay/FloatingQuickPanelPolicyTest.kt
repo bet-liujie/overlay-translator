@@ -35,11 +35,9 @@ class FloatingQuickPanelPolicyTest {
             FloatingQuickPanelView.selectedColor).forEach { assertEquals(255, it ushr 24) }
     }
 
-    @Test fun sixModesAndFourActionsStayStableForEveryCurrentMode() {
-        // Speech mode is always available; every mode is listed once, speech last.
+    @Test fun fiveModesAndFourActionsStayStableForEveryCurrentMode() {
         assertEquals(FloatingSkill.entries.toSet(), FloatingQuickPanelPolicy.modes.toSet())
-        assertEquals(6, FloatingQuickPanelPolicy.modes.size)
-        assertEquals(FloatingSkill.SPEECH, FloatingQuickPanelPolicy.modes.last())
+        assertEquals(5, FloatingQuickPanelPolicy.modes.size)
         assertEquals(listOf(MenuItemId.REGION, MenuItemId.LANGUAGE_PAIR, MenuItemId.PRESET_SWITCH,
             MenuItemId.SETTINGS), FloatingQuickPanelPolicy.actions)
         for (current in FloatingSkill.entries) for (target in FloatingQuickPanelPolicy.modes) {
@@ -59,7 +57,7 @@ class FloatingQuickPanelPolicyTest {
         val callbacks = MenuItemRegistry.Callbacks(
             onSwitchToLoop = { events += "LOOP" }, onSwitchToFullScreen = { events += "FULL_SCREEN" },
             onSwitchToWordSelect = { events += "WORD_SELECT" }, onSwitchToInputTranslate = { events += "INPUT_TRANSLATE" },
-            onSwitchToGesture = { events += "GESTURE" }, onSwitchToSpeech = { events += "SPEECH" },
+            onSwitchToGesture = { events += "GESTURE" },
             onRegion = { events += "REGION" },
             onLanguagePair = { events += "LANGUAGE_PAIR" }, onPresetSwitch = { events += "PRESET_SWITCH" },
             onOpenSettings = { events += "SETTINGS" }, onOpenMain = { events += "HOME" },

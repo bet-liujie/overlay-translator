@@ -512,7 +512,6 @@ fun SettingsScreen(
 
     var baseUrl by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
-    var asrCredentialDraft by remember { mutableStateOf<com.gameocr.app.data.AsrCredentialDraft?>(null) }
     var model by remember { mutableStateOf("") }
     var anthropicBaseUrl by remember { mutableStateOf("") }
     var anthropicApiKey by remember { mutableStateOf("") }
@@ -520,7 +519,6 @@ fun SettingsScreen(
     var prompt by remember { mutableStateOf("") }
     var openAiRequestOptions by remember { mutableStateOf(OpenAiRequestOptions()) }
     var promptAdvancedExpanded by remember { mutableStateOf(false) }
-    var asrAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
     var targetLang by remember { mutableStateOf("zh-CN") }
     var sourceLang by remember { mutableStateOf("auto") }
     var translatorEngine by remember { mutableStateOf(TranslatorEngine.OPENAI) }
@@ -1351,11 +1349,6 @@ fun SettingsScreen(
     // 导出会把预设、固定语言、悬浮窗状态和本地 LLM 参数等非当前表单字段静默重置。
     // 类型转换跟 doSave 保持一致（textSize.toInt() / loopInterval.toLongOrNull() 等）。
     fun buildSnapshot(): Settings = (initialSettings ?: Settings()).copy(
-        asrCloudConnections = asrCredentialDraft?.applyTo(initialSettings ?: Settings())?.asrCloudConnections
-            ?: initialSettings?.asrCloudConnections ?: com.gameocr.app.data.AsrCloudConnections(),
-        asrDashScopeApiKey = asrCredentialDraft?.dashScopeApiKey ?: initialSettings?.asrDashScopeApiKey.orEmpty(),
-        asrHints = asrCredentialDraft?.applyTo(initialSettings ?: Settings())?.asrHints
-            ?: initialSettings?.asrHints ?: com.gameocr.app.data.AsrHintSettings(),
         localModelId = localModelId.takeIf { translatorEngine == TranslatorEngine.LOCAL_QWEN3 },
         captureRegionHideOnCapture = captureRegionHideOnCapture,
         wordSelectExtractOnly = wordSelectExtractOnly,
@@ -1624,7 +1617,6 @@ fun SettingsScreen(
 
     val doSave: suspend () -> Unit = {
         viewModel.save(
-            asrCredentialDraft = asrCredentialDraft,
             autoOcr = autoOcr,
             baseUrl = baseUrl, apiKey = apiKey, model = model,
             anthropicBaseUrl = anthropicBaseUrl,
@@ -5269,46 +5261,6 @@ fun SettingsScreen(
 
             }
 
-            item(key = SectionKeys.ASR) {
-                SettingsSearchTarget(searchTargetRegistry, *SEARCH_TARGET_ASR) {
-                AsrSettingsSection(
-                    advancedExpanded = asrAdvancedExpanded,
-                    onAdvancedExpandedChange = { asrAdvancedExpanded = it },
-                    settings = initialSettings?.let { buildSnapshot() },
-                    viewModel = viewModel,
-                    snackbarHostState = snackbarHostState,
-                    requestModelDownload = ::requestModelDownload,
-                    onCredentialsEdited = { transform ->
-                        initialSettings?.let {
-                            val next = transform(buildSnapshot())
-                            tencentId = next.tencentSecretId
-                            tencentKey = next.tencentSecretKey
-                            asrCredentialDraft = com.gameocr.app.data.AsrCredentialDraft.from(next)
-                        }
-                    },
-                    onSaved = { next ->
-                        // Update only speech fields in the baseline, preserving unrelated unsaved drafts.
-                        initialSettings = initialSettings?.copy(
-                            asrEngine = next.asrEngine,
-                            asrWhisperVariant = next.asrWhisperVariant,
-                            asrCloudModel = next.asrCloudModel,
-                            asrCloudProvider = next.asrCloudProvider,
-                            asrCloudConnections = initialSettings?.asrCloudConnections?.copy(
-                                tencentModel = next.asrCloudConnections.tencentModel,
-                                volcResource = next.asrCloudConnections.volcResource,
-                                openAiTransport = next.asrCloudConnections.openAiTransport,
-                            ) ?: next.asrCloudConnections,
-                            asrLanguage = next.asrLanguage,
-                            asrSegmentation = next.asrSegmentation.normalized(),
-                            asrHints = initialSettings!!.asrHints.copy(useGlossary = next.asrHints.useGlossary,
-                                openAiMode = next.asrHints.openAiMode),
-                            asrMaxDisplayedRecords = next.asrMaxDisplayedRecords,
-                        )
-                    },
-                )
-                }
-            }
-
             // —— 译文显示 ——
             item(key = SectionKeys.OVERLAY) {
             SectionCard(title = stringResource(R.string.settings_section_overlay)) {
@@ -6432,7 +6384,6 @@ fun SettingsScreen(
                                         if (entry.targetId == R.string.settings_openai_request_options_title) {
                                             promptAdvancedExpanded = true
                                         }
-                                        if (entry.targetId in ASR_ADVANCED_SEARCH_TARGETS) asrAdvancedExpanded = true
                                         if (entry.targetId in CAPTURE_REGION_STYLE_SEARCH_TARGET_RES_IDS) {
                                             captureRegionStyleExpanded = true
                                         }
@@ -8646,7 +8597,6 @@ private object SectionKeys {
     const val INPUT_TRANSLATION = "input_translation"
     const val FLOATING = "floating"
     const val ARC_MENU = "arc_menu"
-    const val ASR = "asr"
     const val TRIGGER = "trigger"
     const val GESTURES = "gestures"
     const val DEVELOPER = "developer"
@@ -8660,7 +8610,6 @@ internal val SETTINGS_SECTION_KEYS_IN_ORDER = listOf(
     SectionKeys.TRANSLATE,
     SectionKeys.TTS,
     SectionKeys.OCR,
-    SectionKeys.ASR,
     SectionKeys.OVERLAY,
     SectionKeys.WORD_SELECT,
     SectionKeys.CAPTURE_REGION,
@@ -8742,27 +8691,6 @@ private val SEARCH_TARGET_TTS = intArrayOf(
     R.string.settings_search_item_tts_provider,
     R.string.settings_search_item_tts_http,
 )
-private val SEARCH_TARGET_ASR = intArrayOf(
-    R.string.settings_asr_hint_mode,
-    R.string.settings_asr_vocabulary_id,
-    R.string.settings_asr_hint_prompt,
-    R.string.settings_asr_hotwords,
-    R.string.settings_asr_use_glossary,
-    R.string.settings_asr_title,
-    R.string.settings_asr_current_model,
-    R.string.settings_asr_whisper_variant,
-    R.string.settings_asr_group_cloud,
-    R.string.settings_asr_cloud_model,
-    R.string.settings_asr_protocol,
-    R.string.settings_asr_language,
-    R.string.settings_asr_max_records,
-    R.string.settings_asr_pause_duration,
-    R.string.settings_asr_max_segment_duration,
-)
-private val ASR_ADVANCED_SEARCH_TARGETS = setOf(R.string.settings_asr_hint_prompt, R.string.settings_asr_hotwords,
-    R.string.settings_asr_hint_mode, R.string.settings_asr_vocabulary_id,
-    R.string.settings_asr_use_glossary,
-    R.string.settings_asr_pause_duration, R.string.settings_asr_max_segment_duration, R.string.settings_asr_max_records)
 private val SEARCH_TARGET_PROMPTS = intArrayOf(
     R.string.settings_search_item_prompt,
     R.string.settings_openai_request_options_title,
@@ -8893,7 +8821,6 @@ internal val SETTINGS_SEARCH_TARGET_RES_IDS: Set<Int> = listOf(
     SEARCH_TARGET_TARGET_LANGUAGE,
     SEARCH_TARGET_TRANSLATION_ASSISTANCE,
     SEARCH_TARGET_TTS,
-    SEARCH_TARGET_ASR,
     SEARCH_TARGET_PROMPTS,
     SEARCH_TARGET_OCR_ENGINE,
     SEARCH_TARGET_ORIENTATION_DETECTION,
@@ -9065,36 +8992,6 @@ internal val SETTINGS_SEARCH_DEVELOPER_OCR_KEYWORDS = listOf(
 )
 
 private val SETTING_ITEMS: List<SearchEntry> = listOfNotNull(
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_hint_mode,
-        listOf("ASR", "prompt", "keywords", "提示支持方式", "兼容接口")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_vocabulary_id,
-        listOf("ASR", "vocabulary_id", "词表", "热词表 ID", "阿里云")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_hint_prompt,
-        listOf("ASR", "recognition prompt", "识别提示", "识别背景", "高级设置")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_hotwords,
-        listOf("ASR", "hotwords", "keywords", "识别热词", "专有名词")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_use_glossary,
-        listOf("ASR", "glossary", "术语表", "辅助识别")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_title,
-        listOf("ASR", "speech recognition", "video translation", "live subtitles", "语音识别", "视频翻译", "视频实时翻译", "游戏对白", "双语字幕")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_current_model,
-        listOf("ASR", "SenseVoice", "Zipformer", "Whisper", "offline", "download", "import", "离线", "端侧", "模型下载", "模型导入")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_whisper_variant,
-        listOf("Whisper", "tiny", "base", "small", "模型规格")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_group_cloud,
-        listOf("ASR", "OpenAI", "SiliconFlow", "DashScope", "Alibaba", "Tencent", "Volcengine", "在线识别", "云端服务", "硅基流动", "阿里", "腾讯", "火山", "API Key", "密钥", "Base URL", "接口地址")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_cloud_model,
-        listOf("ASR", "Paraformer", "Qwen", "FunASR", "云端模型", "在线模型")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_protocol,
-        listOf("Realtime", "WebSocket", "HTTP", "ASR", "protocol", "接口协议", "音频文件转写", "实时语音识别")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_language,
-        listOf("ASR", "speech language", "识别语言", "语音语言")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_max_records,
-        listOf("ASR", "subtitle records", "history limit", "字幕记录", "语音记录", "显示条数", "记录数量")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_pause_duration,
-        listOf("ASR", "VAD", "pause", "silence", "endpoint", "断句", "停顿", "静音", "切段")),
-    SearchEntry(SectionKeys.ASR, R.string.settings_asr_title, R.string.settings_asr_max_segment_duration,
-        listOf("ASR", "segment duration", "audio length", "分段", "最长时长", "音频时长", "切段")),
     SearchEntry(SectionKeys.DEVELOPER, R.string.settings_section_developer, R.string.settings_hide_ocr_no_text_hint_label,
         listOf("OCR", "low confidence", "error hint", "低置信度", "无有效文字", "红色提示", "隐藏提示")),
     SearchEntry(SectionKeys.DEVELOPER, R.string.settings_section_developer, R.string.settings_batch_cumulative_completion_time_label,
@@ -9710,7 +9607,6 @@ private fun modelDownloadSpecDisplayName(
             context.getString(R.string.settings_manga_ocr_model_name)
         ModelDownloadType.ORIENTATION ->
             context.getString(R.string.settings_orientation_model_name)
-        ModelDownloadType.ASR -> com.gameocr.app.asr.AsrModelId.valueOf(spec.variant).displayName
     }
 }.getOrDefault(spec.encode())
 
@@ -11985,8 +11881,7 @@ private fun menuItemLabel(id: MenuItemId, currentSkill: FloatingSkill): String =
         MenuItemId.LOOP,
         MenuItemId.FULL_SCREEN_SKILL,
         MenuItemId.INPUT_TRANSLATE_SKILL,
-        MenuItemId.GESTURE_SKILL,
-        MenuItemId.SPEECH_SKILL -> {
+        MenuItemId.GESTURE_SKILL -> {
             val targetSkill = checkNotNull(MenuItemRegistry.targetSkill(id, currentSkill))
             if (targetSkill == FloatingSkill.LOOP) {
                 stringResource(R.string.settings_arc_menu_item_loop)
@@ -11998,7 +11893,6 @@ private fun menuItemLabel(id: MenuItemId, currentSkill: FloatingSkill): String =
                         FloatingSkill.LOOP -> error("Handled above")
                         FloatingSkill.INPUT_TRANSLATE -> R.string.menu_input_translate
                         FloatingSkill.GESTURE -> R.string.gesture_mode
-                        FloatingSkill.SPEECH -> R.string.menu_speech_recognition
                     }
                 )
                 stringResource(R.string.settings_arc_menu_item_skill_format, targetSkillName)
@@ -12017,14 +11911,12 @@ private fun menuItemIconRes(id: MenuItemId, currentSkill: FloatingSkill): Int = 
     MenuItemId.LOOP,
     MenuItemId.FULL_SCREEN_SKILL,
     MenuItemId.INPUT_TRANSLATE_SKILL,
-    MenuItemId.GESTURE_SKILL,
-    MenuItemId.SPEECH_SKILL -> when (checkNotNull(MenuItemRegistry.targetSkill(id, currentSkill))) {
+    MenuItemId.GESTURE_SKILL -> when (checkNotNull(MenuItemRegistry.targetSkill(id, currentSkill))) {
         FloatingSkill.FULL_SCREEN -> R.drawable.ic_menu_full_screen
         FloatingSkill.WORD_SELECT -> R.drawable.ic_menu_word_select
         FloatingSkill.LOOP -> R.drawable.ic_menu_loop
         FloatingSkill.INPUT_TRANSLATE -> R.drawable.ic_menu_input_translate
         FloatingSkill.GESTURE -> R.drawable.ic_gesture_ball
-        FloatingSkill.SPEECH -> R.drawable.ic_menu_speech
     }
         MenuItemId.REGION -> R.drawable.ic_menu_region
         MenuItemId.LANGUAGE_PAIR -> R.drawable.ic_menu_language_pair
@@ -12156,7 +12048,6 @@ private fun modelNetworkTargetLabel(target: ModelDownloadNetworkTarget): Int = w
     ModelDownloadNetworkTarget.PADDLE_OCR -> R.string.settings_model_network_target_paddle
     ModelDownloadNetworkTarget.MANGA_OCR -> R.string.settings_model_network_target_manga
     ModelDownloadNetworkTarget.ORIENTATION -> R.string.settings_model_network_target_orientation
-    ModelDownloadNetworkTarget.ASR -> R.string.settings_asr_title
 }
 
 private fun modelNetworkFailureMessage(

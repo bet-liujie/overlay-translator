@@ -19,5 +19,4 @@ internal fun floatingSkillSwitchHintRes(
         InputTranslationDoubleAction.FULL_SCREEN, null -> R.string.toast_skill_switched_input_translate
     }
     FloatingSkill.GESTURE -> R.string.toast_skill_switched_gesture
-    FloatingSkill.SPEECH -> R.string.toast_skill_switched_speech
 }

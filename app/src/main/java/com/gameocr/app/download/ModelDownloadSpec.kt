@@ -8,7 +8,6 @@ enum class ModelDownloadType {
     PADDLE,
     MANGA_OCR,
     ORIENTATION,
-    ASR,
 }
 
 data class ModelDownloadSpec(
@@ -22,7 +21,6 @@ data class ModelDownloadSpec(
         fun paddle(version: PaddleModelVersion) = ModelDownloadSpec(ModelDownloadType.PADDLE, version.name)
         fun mangaOcr() = ModelDownloadSpec(ModelDownloadType.MANGA_OCR)
         fun orientation() = ModelDownloadSpec(ModelDownloadType.ORIENTATION)
-        fun asr(model: com.gameocr.app.asr.AsrModelId) = ModelDownloadSpec(ModelDownloadType.ASR, model.name)
 
         fun decode(value: String): ModelDownloadSpec? {
             val parts = value.split('|', limit = 2)
@@ -31,11 +29,6 @@ data class ModelDownloadSpec(
             } ?: return null
             val variant = parts.getOrElse(1) { "" }
             if ((type == ModelDownloadType.LLM || type == ModelDownloadType.PADDLE) && variant.isBlank()) {
-                return null
-            }
-            if (type == ModelDownloadType.ASR &&
-                com.gameocr.app.asr.AsrModelId.entries.none { it.name == variant }
-            ) {
                 return null
             }
             return ModelDownloadSpec(type, variant)

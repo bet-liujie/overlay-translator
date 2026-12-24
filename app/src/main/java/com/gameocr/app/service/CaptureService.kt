@@ -123,14 +123,6 @@ import com.gameocr.app.overlay.GestureInputOverlay
 import com.gameocr.app.data.InputTranslationDoubleAction
 import com.gameocr.app.tts.ttsFailureMessage
 import com.gameocr.app.overlay.FloatingButtonManager
-import com.gameocr.app.overlay.SpeechBallState
-import com.gameocr.app.asr.AsrModelId
-import com.gameocr.app.asr.AsrModelInstaller
-import com.gameocr.app.asr.SpeechCaptureRequestActivity
-import com.gameocr.app.asr.SpeechConsentResult
-import com.gameocr.app.asr.SpeechEvent
-import com.gameocr.app.asr.SpeechSessionController
-import com.gameocr.app.asr.SpeechSubtitleCoordinator
 import com.gameocr.app.tts.TtsPlaybackPhase
 import androidx.core.content.ContextCompat
 import com.gameocr.app.overlay.FloatingMenuTourPrefs
@@ -308,10 +300,6 @@ class CaptureService : Service() {
     @Inject lateinit var mangaOcrModelInstaller: MangaOcrModelInstaller
     @Inject lateinit var mangaOcrEngine: MangaOcrEngine
     @Inject lateinit var ttsEngine: TtsEngine
-    @Inject lateinit var asrModelInstaller: AsrModelInstaller
-    @Inject internal lateinit var asrHintResolver: com.gameocr.app.asr.AsrHintResolver
-    @Inject lateinit var speechPermissionPreparer: com.gameocr.app.asr.SpeechPermissionPreparer
-    @Inject lateinit var okHttpClient: okhttp3.OkHttpClient
     @Inject lateinit var translationMemoryService: TranslationMemoryService
     @Inject lateinit var translationGlossaryRepository: TranslationGlossaryRepository
     @Inject lateinit var sourcePreservationService: SourcePreservationService
@@ -344,25 +332,6 @@ class CaptureService : Service() {
     private var captureUiStartupJob: Job? = null
     private var captureProbeJob: Job? = null
     private var projection: MediaProjection? = null
-    // Speech recognition: the controller owns model, capture and audio thread. A projection
-    // obtained only for speech is owned here and released with the session; the OCR projection
-    // is shared but never stopped by speech cleanup.
-    private var speechController: SpeechSessionController? = null
-    private var speechSubtitles: SpeechSubtitleCoordinator? = null
-    private var speechProjection: MediaProjection? = null
-    private var speechProjectionCallback: MediaProjection.Callback? = null
-    private var speechForegroundUpgraded = false
-    private var speechConsentPending = false
-    private var speechConsentTimeoutJob: Job? = null
-    /** Scopes accessibility help to the consent dialogs of the request in flight. */
-    private var speechConsentAssistToken: Long? = null
-    /**
-     * Main thread only. Held from the tap that starts speech until the start hands off to the
-     * consent flow or the controller, so repeated taps during checks and backend preparation
-     * cannot start a second preparation or open a second permission screen.
-     */
-    private val speechStartGuard = com.gameocr.app.asr.SpeechStartGuard()
-    private var speechSessionKey: String? = null
     private var floatingButton: FloatingButtonManager? = null
     private var overlay: OverlayManager? = null
     private var captureRegionBorder: CaptureRegionBorderOverlay? = null
@@ -455,7 +424,6 @@ class CaptureService : Service() {
                 stopSelf()
             }
             ACTION_TRIGGER_ONCE -> triggerOnce()
-            ACTION_SPEECH_CONSENT -> handleSpeechConsent(intent)
             ACTION_PICK_REGION -> showRegionPickerOverlay()
             ACTION_RUN_FLOATING_TOUR -> {
                 FloatingMenuTourPrefs.reset(this)
@@ -573,8 +541,6 @@ class CaptureService : Service() {
             onTranslationCorrectionRequested = ::showTranslationCorrection,
             onFloatingWindowDismissed = {
                 ttsEngine.stop()
-                // Closing the result window ends the speech session; the ball can start it again.
-                stopSpeechSession()
             },
             onFloatingWordLookupRequested = ::lookupFloatingEnglishWord,
             onFloatingWordDetailsRequested = ::showFloatingEnglishWordDetails,
@@ -595,7 +561,6 @@ class CaptureService : Service() {
                     FloatingSkill.LOOP -> toggleLoopMode()
                     FloatingSkill.INPUT_TRANSLATE -> triggerInputTranslation()
                     FloatingSkill.GESTURE -> showGestureInput()
-                    FloatingSkill.SPEECH -> onSpeechTap()
                 }
             },
             onDoubleTap = {
@@ -657,7 +622,6 @@ class CaptureService : Service() {
                     floatingButton?.applyQuickPanelPreference(s.quickPanelEnabled)
                     floatingButton?.quickPanelLanguages = s.sourceLang to s.targetLang
                     floatingButton?.skill = s.floatingButtonSkill
-                    speechSessionKey = SpeechModePolicy.sessionKey(s)
                     gestureBindings = GestureBindings.normalize(s.gestureBindings)
                     floatingButton?.inputTranslationDoubleAction = s.inputTranslationDoubleAction
                     floatingButton?.applyOpacity(s.floatingButtonAlpha)
@@ -1581,8 +1545,6 @@ class CaptureService : Service() {
      * applySkillIcon 避免一次跨线程延迟。
      */
     private fun applyFloatingSkill(newSkill: FloatingSkill) {
-        // Leaving speech mode cancels capture and pending work without another visible action.
-        if (newSkill != FloatingSkill.SPEECH) stopSpeechSession()
         if (newSkill != FloatingSkill.LOOP && loopMode) toggleLoopMode()
         if (newSkill != FloatingSkill.INPUT_TRANSLATE) cancelInputTranslation(silent = true)
         launchSettingsWrite {
@@ -1612,305 +1574,6 @@ class CaptureService : Service() {
                 }
                 floatingButton?.showInputTranslationGuide(actionLabel)
             }
-        }
-    }
-
-    // —— Speech recognition (shared operation ball, speech mode) ——
-
-    /** Tap in speech mode: start, pause or resume. Duplicate taps while preparing are ignored. */
-    private fun onSpeechTap() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            overlay?.showInfoHint(getString(R.string.asr_error_unsupported_android), durationMs = 3500L, maxLines = 3)
-            return
-        }
-        if (speechConsentPending || speechStartGuard.isActive) return
-        val controller = ensureSpeechController()
-        when (controller.state) {
-            SpeechBallState.PREPARING -> Unit
-            SpeechBallState.RECOGNIZING -> controller.pause()
-            SpeechBallState.PAUSED -> {
-                if (activeSpeechProjection() != null) {
-                    controller.resume()
-                } else {
-                    // The projection ended while paused: authorization must be requested again.
-                    controller.stop()
-                    startSpeechSession()
-                }
-            }
-            SpeechBallState.IDLE -> startSpeechSession()
-        }
-    }
-
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun startSpeechSession(requireSpeechMode: Boolean = true) {
-        val request = speechStartGuard.begin() ?: return
-        floatingButton?.applySpeechState(SpeechBallState.PREPARING)
-        showSpeechNotice(R.string.asr_notice_preparing)
-        scope.launch {
-            var handedOff = false
-            try {
-                val settings = settingsRepository.get()
-                val model = AsrModelId.forSettings(settings.asrEngine, settings.asrWhisperVariant)
-                // Model or cloud configuration first: no permission prompt for a session that cannot run.
-                val block = com.gameocr.app.asr.SpeechStartPolicy.blockReason(
-                    settings, model?.let { asrModelInstaller.checkInstalled(it) != null },
-                )
-                if (block != null) {
-                    showSpeechNotice(block.message)
-                    return@launch
-                }
-                // Shizuku/root, when already set up, can grant recording and pre-approve projection.
-                runCatching { speechPermissionPreparer.prepare() }
-                    .onFailure { Timber.w(it, "[asr] backend pre-authorization failed") }
-                handedOff = withContext(Dispatchers.Main.immediate) {
-                    // The tap may have been superseded meanwhile: session stopped, mode or window changed.
-                    if (!speechStartGuard.isCurrent(request) ||
-                        (requireSpeechMode && floatingButton?.skill != FloatingSkill.SPEECH)) {
-                        return@withContext false
-                    }
-                    val audioGranted = speechPermissionPreparer.audioGranted()
-                    val activeProjection = activeSpeechProjection()
-                    if (audioGranted && activeProjection != null) {
-                        val started = ensureSpeechController().start(activeProjection)
-                        mainScope.launch {
-                            started.join()
-                            finishSpeechStart(request)
-                        }
-                    } else {
-                        requestSpeechConsent(needsProjection = activeProjection == null, audioGranted)
-                        finishSpeechStart(request)
-                    }
-                    true
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Timber.w(error, "[asr] speech start preparation failed")
-            } finally {
-                if (!handedOff) withContext(NonCancellable + Dispatchers.Main.immediate) { finishSpeechStart(request) }
-            }
-        }
-    }
-
-    /** Ends [request]'s start guard; the ball then mirrors consent or controller state again. */
-    private fun finishSpeechStart(request: Long) {
-        if (!speechStartGuard.finish(request)) return
-        if (!speechConsentPending) floatingButton?.applySpeechState(currentSpeechBallState())
-    }
-
-    private fun currentSpeechBallState(): SpeechBallState =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) speechController?.state ?: SpeechBallState.IDLE
-        else SpeechBallState.IDLE
-
-    private fun requestSpeechConsent(needsProjection: Boolean, audioGranted: Boolean) {
-        if (!audioGranted) {
-            overlay?.showInfoHint(getString(R.string.asr_permission_explanation), durationMs = 4000L, maxLines = 4)
-        }
-        speechConsentPending = true
-        floatingButton?.applySpeechState(SpeechBallState.PREPARING)
-        if (com.gameocr.app.trigger.GameOcrAccessibilityService.isConnected()) {
-            speechConsentAssistToken = com.gameocr.app.trigger.ConsentDialogAssist.arm(
-                appLabel = applicationInfo.loadLabel(packageManager).toString(),
-                timeoutMs = SPEECH_CONSENT_ASSIST_MS,
-            )
-        }
-        speechConsentTimeoutJob?.cancel()
-        // A consent host that never reports back (e.g. killed) must not lock the ball forever.
-        speechConsentTimeoutJob = mainScope.launch {
-            delay(SPEECH_CONSENT_TIMEOUT_MS)
-            if (speechConsentPending) {
-                speechConsentPending = false
-                floatingButton?.applySpeechState(currentSpeechBallState())
-            }
-        }
-        try {
-            startActivity(SpeechCaptureRequestActivity.intent(this, needsProjection))
-        } catch (error: Exception) {
-            Timber.w(error, "[asr] consent host could not be opened")
-            finishSpeechConsent()
-        }
-    }
-
-    private fun finishSpeechConsent() {
-        speechConsentAssistToken?.let(com.gameocr.app.trigger.ConsentDialogAssist::disarm)
-        speechConsentAssistToken = null
-        speechConsentPending = false
-        speechConsentTimeoutJob?.cancel()
-        speechConsentTimeoutJob = null
-        floatingButton?.applySpeechState(currentSpeechBallState())
-    }
-
-    private fun handleSpeechConsent(intent: Intent) {
-        if (!speechConsentPending) {
-            Timber.i("[asr] ignore consent result without a pending request")
-            return
-        }
-        finishSpeechConsent()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || floatingButton == null) return
-        when (intent.getStringExtra(EXTRA_SPEECH_CONSENT)) {
-            SpeechConsentResult.AUDIO_DENIED.name -> showSpeechNotice(R.string.asr_error_audio_denied)
-            SpeechConsentResult.PROJECTION_CANCELED.name -> showSpeechNotice(R.string.asr_error_projection_canceled)
-            SpeechConsentResult.GRANTED.name -> {
-                val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_RESULT_DATA)
-                }
-                val active = if (data != null) {
-                    acquireSpeechProjection(intent.getIntExtra(EXTRA_RESULT_CODE, 0), data)
-                } else activeSpeechProjection()
-                if (active == null) {
-                    showSpeechNotice(R.string.asr_error_capture_stopped)
-                } else {
-                    ensureSpeechController().start(active)
-                }
-            }
-        }
-    }
-
-    /**
-     * Android 14+ only hands out a projection while the service runs with the mediaProjection
-     * foreground type, so a Shizuku/accessibility/root session adds that type for speech.
-     */
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun acquireSpeechProjection(resultCode: Int, data: Intent): MediaProjection? {
-        releaseSpeechProjection()
-        if (projection == null) {
-            try {
-                ServiceCompat.startForeground(
-                    this, CaptureNotification.NOTIF_ID, CaptureNotification.build(this),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
-                )
-                speechForegroundUpgraded = true
-            } catch (error: Exception) {
-                Timber.w(error, "[asr] could not add the mediaProjection foreground type")
-                return null
-            }
-        }
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val acquired = runCatching { mpm.getMediaProjection(resultCode, data) }
-            .onFailure { Timber.w(it, "[asr] getMediaProjection failed") }
-            .getOrNull()
-        if (acquired == null) {
-            restoreForegroundAfterSpeech()
-            return null
-        }
-        val callback = object : MediaProjection.Callback() {
-            override fun onStop() {
-                mainScope.launch {
-                    if (speechProjection !== acquired) return@launch
-                    Timber.i("[asr] speech projection stopped by the system or user")
-                    stopSpeechSession()
-                    showSpeechNotice(R.string.asr_error_capture_stopped)
-                }
-            }
-        }
-        acquired.registerCallback(callback, android.os.Handler(mainLooper))
-        speechProjection = acquired
-        speechProjectionCallback = callback
-        return acquired
-    }
-
-    /** Projection used for speech: the OCR session's projection when present, else speech's own. */
-    private fun activeSpeechProjection(): MediaProjection? = projection ?: speechProjection
-
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun ensureSpeechController(): SpeechSessionController {
-        speechController?.let { return it }
-        val controller = SpeechSessionController(
-            hintResolver = asrHintResolver,
-            logRepository = logRepository,
-            userMessage = { getString(it) },
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            assets = assets,
-            installer = asrModelInstaller,
-            httpClient = okHttpClient,
-            settings = { settingsRepository.get() },
-            isOwnAudioPlaying = {
-                ttsEngine.playbackState.value.phase.let {
-                    it == TtsPlaybackPhase.PLAYING || it == TtsPlaybackPhase.LOADING
-                }
-            },
-            listener = object : SpeechSessionController.Listener {
-                override fun onState(state: SpeechBallState) {
-                    mainScope.launch {
-                        if (!speechConsentPending && !speechStartGuard.isActive) floatingButton?.applySpeechState(state)
-                    }
-                }
-
-                override fun onEvent(generation: Long, event: SpeechEvent) {
-                    speechSubtitles?.onEvent(generation, event)
-                }
-
-                override fun onGenerationChanged() {
-                    speechSubtitles?.onGenerationChanged()
-                }
-
-                override fun onNotice(message: Int) = showSpeechNotice(message)
-            },
-        )
-        speechController = controller
-        speechSubtitles = SpeechSubtitleCoordinator(
-            logRepository = logRepository,
-            userMessage = { getString(it) },
-            scope = scope,
-            translator = translator,
-            settings = { settingsRepository.get() },
-            currentGeneration = { controller.generation },
-            metrics = { controller.metrics },
-            render = { records -> mainScope.launch { overlay?.showSpeechRecords(records) } },
-        ).also { coordinator ->
-            scope.launch { coordinator.setMaxRecords(settingsRepository.get().asrMaxDisplayedRecords) }
-        }
-        return controller
-    }
-
-    /**
-     * Stops capture, recognition and pending translations. Displayed results stay. Never stops a
-     * projection that the OCR session still owns.
-     */
-    private fun stopSpeechSession() {
-        // Invalidates a start still preparing; its main-thread hand-off then does nothing.
-        speechStartGuard.invalidate()
-        if (speechConsentPending) finishSpeechConsent()
-        speechSubtitles?.reset()
-        val controller = speechController ?: run {
-            releaseSpeechProjection()
-            return
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val stopped = controller.stop()
-        mainScope.launch {
-            stopped.join()
-            if (controller.state == SpeechBallState.IDLE) releaseSpeechProjection()
-        }
-    }
-
-    private fun releaseSpeechProjection() {
-        val owned = speechProjection ?: return
-        speechProjection = null
-        speechProjectionCallback?.let { runCatching { owned.unregisterCallback(it) } }
-        speechProjectionCallback = null
-        runCatching { owned.stop() }
-        restoreForegroundAfterSpeech()
-    }
-
-    private fun restoreForegroundAfterSpeech() {
-        if (!speechForegroundUpgraded || captureStopRequested) return
-        speechForegroundUpgraded = false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        runCatching {
-            ServiceCompat.startForeground(
-                this, CaptureNotification.NOTIF_ID, CaptureNotification.build(this),
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        }.onFailure { Timber.w(it, "[asr] could not restore the foreground type") }
-    }
-
-    private fun showSpeechNotice(@androidx.annotation.StringRes message: Int) {
-        mainScope.launch {
-            overlay?.showInfoHint(getString(message), durationMs = 4000L, maxLines = 4)
         }
     }
 
@@ -1993,7 +1656,6 @@ class CaptureService : Service() {
 
     private suspend fun executeGestureAction(action: GestureAction) {
         if (!gestureWakeAllowed() || action == GestureAction.NONE || action.targetSkill != null) return
-        if (action != GestureAction.TOGGLE_SPEECH) stopSpeechSession()
         if (loopMode && action != GestureAction.TOGGLE_LOOP) {
             toggleLoopMode()
             // Let the cancelled loop release its capture before starting another action.
@@ -2004,15 +1666,6 @@ class CaptureService : Service() {
             GestureAction.TRANSLATE_SCREEN -> triggerOnce()
             GestureAction.SELECT_WORD -> triggerWordSelect()
             GestureAction.TOGGLE_LOOP -> toggleLoopMode()
-            GestureAction.TOGGLE_SPEECH -> {
-                if (speechConsentPending || speechStartGuard.isActive || currentSpeechBallState() != SpeechBallState.IDLE) {
-                    stopSpeechSession()
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startSpeechSession(requireSpeechMode = false)
-                } else {
-                    showSpeechNotice(R.string.asr_error_unsupported_android)
-                }
-            }
             GestureAction.TRANSLATE_INPUT -> triggerInputTranslation()
             GestureAction.PICK_REGION -> showRegionPickerOverlay()
             GestureAction.LANGUAGE_PAIR -> showLanguageQuickSwitchOverlay()
@@ -6127,14 +5780,9 @@ class CaptureService : Service() {
                 it.inputTranslationDoubleAction = settings.inputTranslationDoubleAction
                 gestureBindings = GestureBindings.normalize(settings.gestureBindings)
                 if (it.skill != settings.floatingButtonSkill) {
-                    if (it.skill == FloatingSkill.SPEECH) stopSpeechSession()
                     it.skill = settings.floatingButtonSkill
                     it.applySkillIcon()
                 }
-                speechSubtitles?.setMaxRecords(settings.asrMaxDisplayedRecords)
-                val speechKey = SpeechModePolicy.sessionKey(settings)
-                if (speechSessionKey != null && speechSessionKey != speechKey) stopSpeechSession()
-                speechSessionKey = speechKey
             }
             configureGestureWake(settings)
         }
@@ -6142,7 +5790,6 @@ class CaptureService : Service() {
 
     /** 释放截屏相关资源（不停 Service），用于 handleStart 重入时去重 + onDestroy 兜底。 */
     private fun cleanupCapture() {
-        stopSpeechSession()
         gestureInputActive = false
         gestureActionJob?.cancel()
         gestureActionJob = null
@@ -6208,10 +5855,6 @@ class CaptureService : Service() {
     override fun onDestroy() {
         captureStopRequested = true
         cleanupCapture()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) speechController?.shutdown()
-        speechController = null
-        speechSubtitles = null
-        releaseSpeechProjection()
         // 释放端侧 LLM 权重。runBlocking 在 onDestroy 是可接受的——cleanUp 内部是同步 JNI 调用，
         // 几十毫秒级；不阻塞主线程没意义，等 Mutex 拿到锁就立刻返回。
         runCatching {
@@ -6232,12 +5875,6 @@ class CaptureService : Service() {
             "com.gameocr.app.action.RUN_FLOATING_TOUR"
         /** 主屏框选区域时走这条——floating window 模式，绕开 Activity 的横屏 long-edge cutout letterbox。 */
         const val ACTION_PICK_REGION = "com.gameocr.app.action.PICK_REGION"
-        /** Result of [com.gameocr.app.asr.SpeechCaptureRequestActivity]'s permission/consent prompts. */
-        const val ACTION_SPEECH_CONSENT = "com.gameocr.app.action.SPEECH_CONSENT"
-        const val EXTRA_SPEECH_CONSENT = "extra_speech_consent"
-        private const val SPEECH_CONSENT_TIMEOUT_MS = 120_000L
-        /** Accessibility may confirm this request's dialogs only shortly after the user's tap. */
-        private const val SPEECH_CONSENT_ASSIST_MS = 15_000L
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_USE_SHIZUKU = "extra_use_shizuku"

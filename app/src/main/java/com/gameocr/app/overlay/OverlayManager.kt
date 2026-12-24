@@ -400,8 +400,6 @@ class OverlayManager(
     private var lastFloatingPairs: MutableList<Pair<String, String>>? = null
     /** 上一次是流式还是整批显示。重建 content 时保留原渲染阶段。 */
     private var lastFloatingStreaming: Boolean = false
-    /** Record ids in display order while speech owns the floating window; null otherwise. */
-    private var floatingSpeechRecordIds: List<Long>? = null
     private var floatingWordLookupJob: Job? = null
     private var floatingWordRequestId: Long = 0L
     private var floatingWordHighlight: FloatingWordHighlight? = null
@@ -674,7 +672,6 @@ class OverlayManager(
      * 批模式翻译（如 DeepL）走这条；流模式走 [prepareFloatingWindow] + [updateFloatingWindowText]。
      */
     fun showFullScreen(pairs: List<Pair<String, String>>) {
-        floatingSpeechRecordIds = null
         clearBlockResults()
         if (pairs.isEmpty()) {
             clearFloatingWindow()
@@ -705,7 +702,6 @@ class OverlayManager(
      * 逐段填入。等价于 [showBlocks] 之于 BLOCKS 模式，但内容渲染在悬浮窗里。
      */
     fun prepareFloatingWindow(sources: List<String>) {
-        floatingSpeechRecordIds = null
         clearBlockResults()
         if (sources.isEmpty()) {
             clearFloatingWindow()
@@ -810,99 +806,6 @@ class OverlayManager(
         if (!floatingWindow.isShown()) return
         val content = buildFloatingContent(pairs, streaming = lastFloatingStreaming)
         floatingWindow.setContent(content)
-        if (floatingSpeechRecordIds != null) followSpeechRecords(content)
-    }
-
-    /**
-     * Speech records in the existing floating window, oldest first, with the current appearance
-     * settings. While speech owns the window the text is replaced in place: the window follows
-     * new records when the reader is at the bottom, and otherwise keeps the record being read at
-     * the same height, including when a record above it receives its translation.
-     */
-    internal fun showSpeechRecords(records: List<com.gameocr.app.asr.SpeechDisplayRecord>) {
-        val pairs = records.map { it.source to it.translation }
-        val ids = records.map { it.id }
-        val target = floatingContentView
-        val scroll = floatingWindow.contentScrollView()
-        val previousIds = floatingSpeechRecordIds
-        val previousPairs = lastFloatingPairs
-        if (previousIds != null && previousPairs != null && target != null && scroll != null && floatingWindow.isShown()) {
-            if (pairs.isEmpty()) {
-                clearFloatingWindow()
-                return
-            }
-            val anchor = captureSpeechAnchor(scroll, target, previousIds, previousPairs)
-            lastFloatingPairs = pairs.toMutableList()
-            floatingSpeechRecordIds = ids
-            target.adaptiveTextLayoutPhase = AdaptiveTextLayoutPhase.FINAL
-            target.text = buildFloatingWindowText(pairs)
-            floatingWindow.refreshSelectableTextViews()
-            if (anchor == null) followSpeechRecords(target) else restoreSpeechAnchor(scroll, target, ids, pairs, anchor)
-            return
-        }
-        if (pairs.isEmpty()) return
-        clearBlockResults()
-        floatingStreamingUpdateCounts.clear()
-        floatingPendingIndexes.clear()
-        lastFloatingPairs = pairs.toMutableList()
-        lastFloatingStreaming = false
-        floatingSpeechRecordIds = ids
-        floatingWindow.applySettings()
-        val content = buildFloatingContent(pairs, streaming = false)
-        if (floatingWindow.isShown()) {
-            floatingWindow.setContent(content)
-        } else {
-            floatingWindow.show(content, onDismiss = ::handleFloatingWindowUserDismiss)
-        }
-        if (floatingWindow.isShown()) raisePerformanceOverlayAboveTranslation()
-        followSpeechRecords(content)
-    }
-
-    private data class SpeechScrollAnchor(val recordId: Long, val offsetPx: Int)
-
-    /** Null when the reader is at the bottom, meaning the window should follow new records. */
-    private fun captureSpeechAnchor(
-        scroll: android.widget.ScrollView,
-        text: TextView,
-        ids: List<Long>,
-        pairs: List<Pair<String, String>>,
-    ): SpeechScrollAnchor? {
-        val contentHeight = scroll.getChildAt(0)?.height ?: return null
-        val slop = (SPEECH_BOTTOM_SLOP_DP * context.resources.displayMetrics.density).toInt()
-        if (SpeechScrollPolicy.isAtBottom(scroll.scrollY, scroll.height, contentHeight, slop)) return null
-        val layout = text.layout ?: return null
-        if (ids.isEmpty()) return null
-        val yInText = (scroll.scrollY - text.top - text.totalPaddingTop).coerceAtLeast(0)
-        val starts = floatingWindowPairStartOffsets(pairs, floatingWindowContentMode)
-        val charOffset = layout.getLineStart(layout.getLineForVertical(yInText))
-        val index = SpeechScrollPolicy.recordIndexAt(starts, charOffset).coerceIn(ids.indices)
-        val recordTop = layout.getLineTop(layout.getLineForOffset(starts[index].coerceAtLeast(0)))
-        return SpeechScrollAnchor(ids[index], yInText - recordTop)
-    }
-
-    /** Applied after the new text is laid out and before it is drawn, so nothing visibly jumps. */
-    private fun restoreSpeechAnchor(
-        scroll: android.widget.ScrollView,
-        text: TextView,
-        ids: List<Long>,
-        pairs: List<Pair<String, String>>,
-        anchor: SpeechScrollAnchor,
-    ) {
-        androidx.core.view.OneShotPreDrawListener.add(text) {
-            val layout = text.layout ?: return@add
-            val (index, offset) = SpeechScrollPolicy.resolveAnchor(ids, anchor.recordId, anchor.offsetPx) ?: return@add
-            val start = floatingWindowPairStartOffsets(pairs, floatingWindowContentMode)[index].coerceAtLeast(0)
-            val top = layout.getLineTop(layout.getLineForOffset(start))
-            scroll.scrollTo(0, text.top + text.totalPaddingTop + top + offset)
-        }
-    }
-
-    private fun followSpeechRecords(content: View) {
-        val scroll = floatingWindow.contentScrollView() ?: return
-        androidx.core.view.OneShotPreDrawListener.add(content) {
-            val contentHeight = scroll.getChildAt(0)?.height ?: return@add
-            scroll.scrollTo(0, (contentHeight - scroll.height).coerceAtLeast(0))
-        }
     }
 
     /** 重置悬浮窗口位置/大小到默认（居中 + 默认尺寸）；UI 上的"恢复默认"按钮回调到这里。 */
@@ -2461,7 +2364,6 @@ class OverlayManager(
     }
 
     private fun clearFloatingWindow() {
-        floatingSpeechRecordIds = null
         cancelFloatingWordLookup(dismissPreview = true)
         floatingWindow.hide()
         floatingContentView = null
@@ -2612,6 +2514,3 @@ class OverlayManager(
 }
 
 internal fun cutoutModeLogLabel(mode: Int?): String = mode?.toString() ?: "unsupported"
-
-/** Within this distance of the end the reader counts as at the bottom and follows new speech. */
-private const val SPEECH_BOTTOM_SLOP_DP = 24

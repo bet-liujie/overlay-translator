@@ -118,22 +118,6 @@ class FloatingButtonManager(
     @Volatile var inputTranslationDoubleAction: InputTranslationDoubleAction =
         InputTranslationDoubleAction.FULL_SCREEN
 
-    /** Mirrors the speech session; the session controller is the only authority for this value. */
-    @Volatile var speechState: SpeechBallState = SpeechBallState.IDLE
-        private set
-
-    /** Main thread only. */
-    fun applySpeechState(state: SpeechBallState) {
-        speechState = state
-        if (skill != FloatingSkill.SPEECH) return
-        if (state == SpeechBallState.PREPARING) {
-            progressView?.startIndeterminate(INPUT_TRANSLATION_PROGRESS_PERIOD_MS)
-        } else {
-            progressView?.stop()
-        }
-        applySkillIcon()
-    }
-
     /** 弧菜单按钮顺序（来自 Settings.floatingMenuItemOrder）。CaptureService 在 settings collect 时同步。 */
     @Volatile var menuItemOrder: List<MenuItemId> = FloatingMenu.DEFAULT_ORDER
     @Volatile var arcMenuPageSize: Int = FloatingMenu.DEFAULT_PAGE_SIZE
@@ -824,11 +808,6 @@ class FloatingButtonManager(
         FloatingSkill.LOOP -> R.drawable.ic_overlay_button_loop
         FloatingSkill.INPUT_TRANSLATE -> R.drawable.ic_overlay_button_input_translate
         FloatingSkill.GESTURE -> R.drawable.ic_gesture_ball
-        FloatingSkill.SPEECH -> when (speechState) {
-            SpeechBallState.RECOGNIZING -> R.drawable.ic_overlay_button_speech_pause
-            SpeechBallState.PAUSED -> R.drawable.ic_overlay_button_speech_play
-            SpeechBallState.IDLE, SpeechBallState.PREPARING -> R.drawable.ic_overlay_button_speech
-        }
     }
 
     private fun updateAccessibilityDescription() {
@@ -842,7 +821,6 @@ class FloatingButtonManager(
             FloatingSkill.INPUT_TRANSLATE ->
                 context.getString(R.string.a11y_floating_mode_input_translate)
             FloatingSkill.GESTURE -> context.getString(R.string.gesture_mode)
-            FloatingSkill.SPEECH -> context.getString(R.string.menu_speech_recognition)
         }
         val hint = when (skill) {
             FloatingSkill.FULL_SCREEN -> context.getString(R.string.a11y_floating_hint_full_screen)
@@ -854,13 +832,6 @@ class FloatingButtonManager(
             FloatingSkill.INPUT_TRANSLATE ->
                 context.getString(R.string.a11y_floating_hint_input_translate)
             FloatingSkill.GESTURE -> context.getString(R.string.gesture_ball_hint)
-            FloatingSkill.SPEECH -> context.getString(
-                when (speechState) {
-                    SpeechBallState.RECOGNIZING -> R.string.a11y_speech_pause
-                    SpeechBallState.PAUSED -> R.string.a11y_speech_resume
-                    SpeechBallState.IDLE, SpeechBallState.PREPARING -> R.string.a11y_speech_start
-                }
-            )
         }
         view?.contentDescription = OverlayAccessibilityLabels.actionWithState(
             action = context.getString(R.string.a11y_floating_ball),
@@ -907,7 +878,6 @@ class FloatingButtonManager(
             FloatingSkill.LOOP -> R.string.menu_loop_translate
             FloatingSkill.INPUT_TRANSLATE -> R.string.menu_input_translate
             FloatingSkill.GESTURE -> R.string.gesture_mode
-            FloatingSkill.SPEECH -> R.string.menu_speech_recognition
         }
     )
 
@@ -1371,7 +1341,6 @@ class FloatingButtonManager(
             onSwitchToWordSelect = { selectMode(FloatingSkill.WORD_SELECT) },
             onSwitchToInputTranslate = { selectMode(FloatingSkill.INPUT_TRANSLATE) },
             onSwitchToGesture = { selectMode(FloatingSkill.GESTURE) },
-            onSwitchToSpeech = { selectMode(FloatingSkill.SPEECH) },
             onRegion = { dismissArcMenu(); onMenuPickRegion() },
             onLanguagePair = { dismissArcMenu(); onMenuLanguagePair() },
             onPresetSwitch = { dismissArcMenu(); onMenuPresetSwitch() },
@@ -1460,7 +1429,7 @@ class FloatingButtonManager(
         }
 
         val allItems = MenuItemRegistry.build(
-            ids = MenuItemRegistry.withSpeechSlot(menuItemOrder),
+            ids = menuItemOrder,
             currentSkill = skill,
             callbacks = MenuItemRegistry.Callbacks(
                 onSwitchToLoop = { dismissArcMenu(); onSwitchToLoop() },
@@ -1476,7 +1445,6 @@ class FloatingButtonManager(
                     onSwitchSkill(FloatingSkill.INPUT_TRANSLATE)
                 },
                 onSwitchToGesture = { dismissArcMenu(); onSwitchSkill(FloatingSkill.GESTURE) },
-                onSwitchToSpeech = { dismissArcMenu(); onSwitchSkill(FloatingSkill.SPEECH) },
             )
         )
         val pages = MenuItemRegistry.paginate(allItems, pageSize = arcMenuPageSize) { nextIdx ->

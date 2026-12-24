@@ -17,13 +17,11 @@ hilt {
 }
 
 /**
- * OCR and sherpa-onnx share one arm64 ONNX Runtime, including its matching Java/JNI bindings.
- * The runtime archive is the same pinned build used by sherpa-onnx v1.13.8:
- * https://github.com/k2-fsa/sherpa-onnx/blob/v1.13.8/cmake/onnxruntime-android-aarch64.cmake
+ * OCR (PaddleOCR) owns the arm64 ONNX Runtime, including its matching Java/JNI bindings.
+ * The runtime archive is the pinned build from onnxruntime-libs:
+ * https://github.com/csukuangfj/onnxruntime-libs/releases
  */
 abstract class PrepareOnnxRuntimeTask : DefaultTask() {
-    @get:Input abstract val sherpaUrl: Property<String>
-    @get:Input abstract val sherpaSha256: Property<String>
     @get:Input abstract val runtimeUrl: Property<String>
     @get:Input abstract val runtimeSha256: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
@@ -31,26 +29,16 @@ abstract class PrepareOnnxRuntimeTask : DefaultTask() {
     @TaskAction
     fun prepare() {
         val out = outputDir.get().asFile.apply { mkdirs() }
-        val sherpa = download(sherpaUrl.get(), sherpaSha256.get(), File(out, "sherpa-onnx.aar"))
         val runtime = download(runtimeUrl.get(), runtimeSha256.get(), File(out, "onnxruntime.zip"))
         val jni = File(out, "jni/arm64-v8a").apply { deleteRecursively(); mkdirs() }
-        ZipFile(sherpa).use { sherpaZip ->
-            ZipFile(runtime).use { runtimeZip ->
-                fun extract(zip: ZipFile, entry: String): ByteArray =
-                    zip.getInputStream(checkNotNull(zip.getEntry(entry)) { "missing $entry" }).use { it.readBytes() }
-                val runtimeEntry = "jni/arm64-v8a/libonnxruntime.so"
-                val runtimeBytes = extract(runtimeZip, runtimeEntry)
-                check(runtimeBytes.contentEquals(extract(sherpaZip, runtimeEntry))) {
-                    "OCR and sherpa-onnx must use the same ONNX Runtime build"
-                }
-                File(out, "sherpa-onnx.jar").writeBytes(extract(sherpaZip, "classes.jar"))
-                File(out, "onnxruntime.jar").writeBytes(extract(runtimeZip, "classes.jar"))
-                File(jni, "libonnxruntime.so").writeBytes(runtimeBytes)
-                File(jni, "libonnxruntime4j_jni.so")
-                    .writeBytes(extract(runtimeZip, "jni/arm64-v8a/libonnxruntime4j_jni.so"))
-                File(jni, "libsherpa-onnx-jni.so")
-                    .writeBytes(extract(sherpaZip, "jni/arm64-v8a/libsherpa-onnx-jni.so"))
-            }
+        ZipFile(runtime).use { runtimeZip ->
+            fun extract(entry: String): ByteArray =
+                runtimeZip.getInputStream(checkNotNull(runtimeZip.getEntry(entry)) { "missing $entry" }).use { it.readBytes() }
+            File(out, "onnxruntime.jar").writeBytes(extract("classes.jar"))
+            File(jni, "libonnxruntime.so")
+                .writeBytes(extract("jni/arm64-v8a/libonnxruntime.so"))
+            File(jni, "libonnxruntime4j_jni.so")
+                .writeBytes(extract("jni/arm64-v8a/libonnxruntime4j_jni.so"))
         }
     }
 
@@ -80,8 +68,6 @@ abstract class PrepareOnnxRuntimeTask : DefaultTask() {
 }
 
 val prepareOnnxRuntime = tasks.register<PrepareOnnxRuntimeTask>("prepareOnnxRuntime") {
-    sherpaUrl.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar")
-    sherpaSha256.set("633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96")
     val runtimeVersion = libs.versions.onnxruntime.get()
     runtimeUrl.set("https://github.com/csukuangfj/onnxruntime-libs/releases/download/v$runtimeVersion/onnxruntime-android-$runtimeVersion.zip")
     runtimeSha256.set("01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d")
@@ -289,9 +275,8 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
 
-    // Matching OCR and speech Java/JNI bindings; one shared native runtime is prepared above.
+    // OCR Java/JNI bindings and shared native ONNX Runtime prepared above.
     implementation(files(prepareOnnxRuntime.flatMap { it.outputDir.file("onnxruntime.jar") }).builtBy(prepareOnnxRuntime))
-    implementation(files(prepareOnnxRuntime.flatMap { it.outputDir.file("sherpa-onnx.jar") }).builtBy(prepareOnnxRuntime))
 
     // 端侧 LLM 翻译（llama.cpp + GGUF）。运行时仅在 Build.VERSION.SDK_INT >= 33 启用，
     // 详见 :llama-android 模块说明与 LlamaEngineHolder。

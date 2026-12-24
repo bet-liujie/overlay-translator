@@ -64,17 +64,16 @@ class SettingsLazyLayoutTest {
             Case("translate", 2),
             Case("tts", 3),
             Case("ocr", 4),
-            Case("asr", 5),
-            Case("overlay", 6),
-            Case("word_select", 7),
-            Case("capture_region", 8),
-            Case("input_translation", 9),
-            Case("trigger", 10),
-            Case("gestures", 11),
-            Case("floating", 12),
-            Case("arc_menu", 12),
-            Case("developer", 13),
-            Case("network", 14),
+            Case("overlay", 5),
+            Case("word_select", 6),
+            Case("capture_region", 7),
+            Case("input_translation", 8),
+            Case("trigger", 9),
+            Case("gestures", 10),
+            Case("floating", 11),
+            Case("arc_menu", 11),
+            Case("developer", 12),
+            Case("network", 13),
         ).forEach { case ->
             assertEquals(case.key, case.expectedIndex, settingsSectionIndex(case.key))
         }
@@ -298,7 +297,6 @@ class SettingsLazyLayoutTest {
                 "overlay" -> "OVERLAY"
                 "floating" -> "FLOATING"
                 "arc_menu" -> "ARC_MENU"
-                "asr" -> "ASR"
                 "word_select" -> "WORD_SELECT"
                 "trigger" -> "TRIGGER"
                 "gestures" -> "GESTURES"

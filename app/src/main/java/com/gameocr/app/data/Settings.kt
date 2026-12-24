@@ -339,18 +339,6 @@ data class Settings(
      * 模式会持久化，循环运行状态不会跨 Service 重启恢复。
      */
     val floatingButtonSkill: FloatingSkill = FloatingSkill.FULL_SCREEN,
-    val asrEngine: AsrEngineKind = AsrEngineKind.SENSE_VOICE,
-    val asrWhisperVariant: AsrWhisperVariant = AsrWhisperVariant.TINY,
-    val asrCloudModel: AsrCloudModel = AsrCloudModel.PARAFORMER,
-    val asrCloudProvider: AsrCloudProvider = AsrCloudProvider.ALIYUN,
-    val asrCloudConnections: AsrCloudConnections = AsrCloudConnections(),
-    val asrLanguage: AsrLanguage = AsrLanguage.AUTO,
-    val asrSegmentation: AsrSegmentationSettings = AsrSegmentationSettings(),
-    val asrHints: AsrHintSettings = AsrHintSettings(),
-    /** Speech records kept in the floating window; see [AsrDisplayPolicy]. */
-    val asrMaxDisplayedRecords: Int = AsrDisplayPolicy.DEFAULT_RECORDS,
-    /** DashScope key for the Paraformer cloud engine (China (Beijing) region). */
-    val asrDashScopeApiKey: String = "",
     val gestureBindings: Map<PresetGesture, GestureAction> = GestureBindings.defaults,
     val gestureGlobalEnabled: Boolean = false,
     val gestureEdgeEnabled: Boolean = false,
@@ -1065,8 +1053,6 @@ enum class FloatingSkill {
     LOOP,
     INPUT_TRANSLATE,
     GESTURE,
-    /** Playback speech recognition: tap starts, pauses and resumes. */
-    SPEECH,
 }
 
 @Serializable
@@ -1091,11 +1077,6 @@ enum class MenuItemId {
     FULL_SCREEN_SKILL,
     INPUT_TRANSLATE_SKILL,
     GESTURE_SKILL,
-    /**
-     * Runtime-only slot inserted beside the mode slots while speech recognition is enabled.
-     * It is never part of [FloatingMenu.ALL_ORDER], so saved orders are unaffected.
-     */
-    SPEECH_SKILL,
 }
 
 /** 弧菜单分页 / 默认顺序常量。 */

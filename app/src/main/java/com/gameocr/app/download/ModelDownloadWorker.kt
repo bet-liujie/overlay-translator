@@ -13,8 +13,6 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gameocr.app.R
-import com.gameocr.app.asr.AsrModelId
-import com.gameocr.app.asr.AsrModelInstaller
 import com.gameocr.app.data.PaddleModelVersion
 import com.gameocr.app.llm.LlmModelInstaller
 import com.gameocr.app.llm.LlmModelKind
@@ -37,7 +35,6 @@ class ModelDownloadWorker @AssistedInject constructor(
     private val orientationModelInstaller: OrientationModelInstaller,
     private val modelReadinessChecker: ModelReadinessChecker,
     private val networkTester: ModelDownloadNetworkTester,
-    private val asrModelInstaller: AsrModelInstaller,
 ) : CoroutineWorker(appContext, workerParams) {
 
     private var lastProgressUpdateAt = 0L
@@ -166,11 +163,6 @@ class ModelDownloadWorker @AssistedInject constructor(
             ModelDownloadType.ORIENTATION -> {
                 orientationModelInstaller.downloadAll().collect { progress ->
                     publishProgress(spec, label, index, count, progress.file, progress.downloaded, progress.total, progress.done, progress.error)
-                }
-            }
-            ModelDownloadType.ASR -> {
-                asrModelInstaller.download(AsrModelId.valueOf(spec.variant)).collect { progress ->
-                    publishProgress(spec, label, index, count, progress.file, progress.downloaded, progress.total, progress.done, progress.error, progress.verifying)
                 }
             }
         }
@@ -333,7 +325,6 @@ class ModelDownloadWorker @AssistedInject constructor(
         ModelDownloadType.PADDLE -> applicationContext.getString(PaddleModelVersion.valueOf(spec.variant).displayNameRes)
         ModelDownloadType.MANGA_OCR -> applicationContext.getString(R.string.settings_manga_ocr_model_name)
         ModelDownloadType.ORIENTATION -> applicationContext.getString(R.string.settings_orientation_model_name)
-        ModelDownloadType.ASR -> AsrModelId.valueOf(spec.variant).displayName
     }
 
     companion object {
